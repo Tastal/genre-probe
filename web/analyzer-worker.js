@@ -113,7 +113,9 @@ function load() {
     melFilters = mel.map(f => ({ start: f.start, w: Float64Array.from(f.w) }));
 
     ort.env.wasm.wasmBinary = ortWasm;
-    ort.env.wasm.wasmPaths = { mjs: asset("vendor/ort/ort-wasm-simd-threaded.mjs") };
+    // 这个文件在 onnxruntime-web 包里叫 ort-wasm-simd-threaded.mjs。改成 .js 是因为有的托管（EdgeOne）
+    // 把 .mjs 当成 application/octet-stream 发出来，浏览器会拒绝把它当模块加载
+    ort.env.wasm.wasmPaths = { mjs: asset("vendor/ort/ort-wasm-simd-threaded.module.js") };
     // 单线程：onnxruntime 在 worker 里开多线程会卡在建会话那一步（Chrome 实测）。
     // 反正总用时取决于同时在算的节拍（约是这边的 1.7 倍），这边再快也不会更早出结果
     ort.env.wasm.numThreads = 1;
