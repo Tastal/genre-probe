@@ -1,0 +1,4 @@
+# 文本文件一律用 LF（.sh 在 WSL 里跑，换成 CRLF 会坏）；.bat 用 CRLF；.vbs 是 UTF-16，按二进制处理
+* text=auto eol=lf
+*.bat text eol=crlf
+*.vbs binary
