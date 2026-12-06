@@ -1,0 +1,192 @@
+<!doctype html>
+<!-- Frame renderer for breakdown videos. tools/render_buildup_video.py injects DATA and CUES,
+     then calls renderAt(t) once per frame. renderAt is a pure function of t: no timers, no animation. -->
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#070B18}canvas{display:block}</style>
+</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+const W = 1080, H = 1920;
+const ctx = document.getElementById("c").getContext("2d");
+const BG = "#070B18", IVORY = "#EFE7D2", MUTED = "#A2A8BC", DIM = "#4A5066", GOLD = "#F7CB5E";
+const COLOR = { kick: "#FF7A5C", perc: "#FFB38A", bass: "#7C8CFF", pad: "#52E0C4", vocal: "#F7CB5E", sax: "#FF6FB5" };
+const FONT = '"Noto Sans SC", "Microsoft YaHei", sans-serif';
+
+// layout (safe area: keep clear of the top 240 px, the bottom ~520 px and the right-hand button column)
+const X0 = 90, X1 = 900, LW = X1 - X0;
+const LANE_TOP = 470, LANE_H = 112;
+const PLAY_X = X0 + Math.round(0.3 * LW);
+const CAP_Y = 1190;
+
+let D, C, PPS, BAR_T, FADE0, FADE1, CUES, FLASH_T;
+
+function init(data, cues) {
+  D = data; C = cues;
+  PPS = LW / (8 * D.beat);                                   // two bars across the lane
+  BAR_T = k => D.bars[String(k)];
+  FADE0 = BAR_T(D.end_bar - 1); FADE1 = BAR_T(D.end_bar);    // audio fades out over the last bar
+  CUES = C.cues.map(c => ({ ...c, t: c.bar <= D.start_bar ? 0 : BAR_T(c.bar) })).sort((a, b) => a.t - b.t);
+  FLASH_T = CUES.filter(c => c.flash_all).map(c => c.t);
+}
+
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function mix(h1, h2, k) {
+  const a = parseInt(h1.slice(1), 16), b = parseInt(h2.slice(1), 16);
+  const ch = s => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k);
+  return "#" + ((1 << 24) + (ch(16) << 16) + (ch(8) << 8) + ch(0)).toString(16).slice(1);
+}
+const clamp01 = x => Math.max(0, Math.min(1, x));
+
+// audible fraction of a layer at time tau (0 before it switches on, ramps over its fade)
+function lit(L, tau) {
+  if (tau < L.on) return 0;
+  return L.fade > 0 ? clamp01((tau - L.on) / L.fade) : 1;
+}
+function outGain(tau) {
+  if (tau <= FADE0) return 1;
+  return Math.pow(clamp01(1 - (tau - FADE0) / (FADE1 - FADE0)), 2);
+}
+function envMax(L, a, b) {
+  const hz = D.env_hz, n = L.env.length;
+  let i0 = Math.max(0, Math.floor(a * hz)), i1 = Math.min(n - 1, Math.ceil(b * hz));
+  let m = 0;
+  for (let i = i0; i <= i1; i++) if (L.env[i] > m) m = L.env[i];
+  return i1 < i0 ? 0 : m / 255;
+}
+
+function wrap(text, maxW) {
+  const toks = text.match(/[A-Za-z0-9.&'’\-]+|\s+|./g) || [];
+  const lines = []; let cur = "";
+  for (const tk of toks) {
+    const next = cur + tk;
+    if (ctx.measureText(next).width > maxW && cur.trim() && !/^[，。、：；！？）」』]$/.test(tk)) {
+      lines.push(cur.trim()); cur = tk.trimStart();
+    } else cur = next;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+// break lines at clause ends (，：；＋) where possible; only an over-long clause is wrapped inside
+function wrapEven(text, maxW) {
+  const parts = text.split(/(?<=[，：；。＋])/).filter(Boolean);
+  const lines = []; let cur = "";
+  for (const p of parts) {
+    if (!cur || ctx.measureText((cur + p).trimEnd()).width <= maxW) { cur += p; continue; }
+    lines.push(cur.trim()); cur = p.trimStart();
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines.flatMap(l => ctx.measureText(l).width <= maxW ? [l] : wrap(l, maxW));
+}
+function fitFont(text, weight, size, maxW) {
+  for (let s = size; s > 20; s -= 2) {
+    ctx.font = `${weight} ${s}px ${FONT}`;
+    if (ctx.measureText(text).width <= maxW) return s;
+  }
+  return 20;
+}
+
+function drawHeader() {
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = GOLD; ctx.font = `700 34px ${FONT}`;
+  ctx.letterSpacing = "6px"; ctx.fillText(C.kicker, X0, 292); ctx.letterSpacing = "0px";
+  ctx.fillStyle = IVORY; fitFont(C.title, 700, 56, LW); ctx.fillText(C.title, X0, 366);
+  ctx.fillStyle = MUTED; ctx.font = `500 34px ${FONT}`; ctx.fillText(C.subtitle, X0, 420);
+}
+
+function drawGrid(t, top, bottom) {
+  const a = t - (PLAY_X - X0) / PPS, b = t + (X1 - PLAY_X) / PPS;
+  const bars = new Set(Object.values(D.bars).map(v => v.toFixed(4)));
+  const bt = D.beats;
+  for (let i = 0; i < bt.length - 1; i++) {
+    for (let q = 0; q < 4; q++) {
+      const tau = bt[i] + (bt[i + 1] - bt[i]) * q / 4;
+      if (tau < a || tau > b) continue;
+      const x = Math.round(PLAY_X + (tau - t) * PPS);
+      const isBar = q === 0 && bars.has(bt[i].toFixed(4));
+      ctx.fillStyle = isBar ? "rgba(239,231,210,0.20)" : q === 0 ? "rgba(239,231,210,0.09)" : "rgba(239,231,210,0.035)";
+      ctx.fillRect(x - 1, top, 2, bottom - top);
+    }
+  }
+}
+
+function currentCue(t) {
+  let c = null;
+  for (const k of CUES) if (k.t <= t + 1e-6) c = k;
+  return c;
+}
+
+function drawLanes(t, cue) {
+  const top = LANE_TOP, bottom = LANE_TOP + LANE_H * D.layers.length;
+  drawGrid(t, top + 44, bottom);
+  const newest = cue && cue.layer;
+  D.layers.forEach((L, i) => {
+    const y = top + i * LANE_H, cy = y + 76, hh = 32;
+    const col = COLOR[L.id], on = lit(L, t), g = outGain(t);
+    // newest lane: faint panel, brighter for a moment after it switches on
+    let panel = 0;
+    if (L.id === newest && on > 0) panel = 0.06 + 0.14 * Math.exp(-Math.max(0, t - L.on) / 0.5);
+    // a cue with flash_all flashes every lane that is sounding at that moment, the same way
+    for (const ft of FLASH_T) {
+      if (t >= ft && lit(L, ft) > 0 && envMax(L, ft, ft + 0.4) > 0.1)
+        panel = Math.max(panel, 0.2 * Math.exp(-(t - ft) / 0.5));
+    }
+    if (panel > 0.003) {
+      ctx.fillStyle = rgba(col, panel * g);
+      ctx.beginPath(); ctx.roundRect(X0 - 18, y + 4, LW + 36, LANE_H - 8, 14); ctx.fill();
+    }
+    // waveform: 3 px columns, played part solid, upcoming part dimmer, muted part grey
+    for (let x = X0; x < X1; x += 4) {
+      const a = t + (x - PLAY_X) / PPS, b = a + 4 / PPS;
+      if (b < 0 || a > D.duration) continue;
+      const tau = (a + b) / 2, k = lit(L, tau), og = outGain(tau);
+      let v = envMax(L, a, b) * (k > 0 ? og : 1);
+      if (v < 0.05) continue;
+      const h = Math.max(2, Math.round(v * hh));
+      const past = x + 3 <= PLAY_X;
+      ctx.fillStyle = k > 0 ? rgba(mix(DIM, col, k), past ? 1 : 0.42) : rgba(DIM, past ? 0.55 : 0.32);
+      ctx.fillRect(x, cy - h, 3, 2 * h);
+    }
+    // label with a level dot
+    const level = on > 0 ? envMax(L, t - 0.03, t + 0.01) * g : 0;
+    ctx.fillStyle = on > 0 ? rgba(col, g) : DIM;
+    ctx.beginPath(); ctx.arc(X0 + 8, y + 30, 6 + 5 * level, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `700 30px ${FONT}`; ctx.textBaseline = "middle";
+    ctx.fillStyle = on > 0 ? (L.id === newest ? rgba(col, g) : rgba(IVORY, 0.9 * g + 0.1)) : DIM;
+    ctx.fillText(C.lanes[L.id], X0 + 30, y + 31);
+  });
+  // playhead
+  ctx.fillStyle = "rgba(239,231,210,0.85)";
+  ctx.fillRect(PLAY_X - 1, top + 44, 3, bottom - top - 44);
+}
+
+function drawCaption(t, cue) {
+  if (!cue) return;
+  const k = cue.t === 0 ? 1 : clamp01((t - cue.t) / 0.18), dy = Math.round((1 - k) * 14);
+  ctx.globalAlpha = k; ctx.textBaseline = "alphabetic";
+  let y = CAP_Y + dy;
+  if (cue.card) {
+    ctx.fillStyle = GOLD; ctx.font = `800 50px ${FONT}`; y += 50; ctx.fillText(cue.card[0], X0, y);
+    ctx.font = `500 38px ${FONT}`; ctx.fillStyle = IVORY; y += 14;
+    for (const line of cue.card.slice(1)) for (const w of wrapEven(line, LW)) { y += 54; ctx.fillText(w, X0, y); }
+  } else {
+    if (cue.label) {
+      ctx.fillStyle = COLOR[cue.layer] || IVORY; ctx.font = `800 64px ${FONT}`;
+      y += 64; ctx.fillText(cue.label, X0, y); y += 14;
+    }
+    ctx.font = `500 42px ${FONT}`; ctx.fillStyle = cue.label ? IVORY : MUTED;
+    for (const w of wrapEven(cue.text, LW)) { y += 60; ctx.fillText(w, X0, y); }
+  }
+  ctx.globalAlpha = 1;
+}
+
+window.renderAt = function (t) {
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  const cue = currentCue(t);
+  drawHeader();
+  drawLanes(t, cue);
+  drawCaption(t, cue);
+};
+window.init = init;
+</script></body></html>

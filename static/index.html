@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>曲风探针</title>
+<script>
+  // 在首次绘制前定下设计方案，避免闪一下
+  try { document.documentElement.dataset.skin = localStorage.getItem("gpSkin") || "a"; }
+  catch { document.documentElement.dataset.skin = "a"; }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 字体不阻塞页面：连不上时用系统字体 -->
+<link rel="stylesheet" media="print" onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,100..900&family=Cormorant+Garamond:ital,wght@0,500;1,400;1,600&family=Noto+Sans+SC:wght@400;500;700;900&family=Noto+Serif+SC:wght@400;700&display=swap">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/skin-a.css">
+<link rel="stylesheet" href="/static/skin-c.css">
+</head>
+<body>
+<fieldset class="switch">
+  <legend>设计方案</legend>
+  <label><input type="radio" name="skin" value="a"><span>A 套印</span></label>
+  <label><input type="radio" name="skin" value="c"><span>C 轨道</span></label>
+</fieldset>
+<fieldset class="switch variant">
+  <legend>画面</legend>
+  <label><input type="radio" name="cstyle" value="2"><span>涟漪</span></label>
+  <label><input type="radio" name="cstyle" value="b"><span>辉光</span></label>
+  <label><input type="radio" name="cstyle" value="s"><span>叠片</span></label>
+  <label><input type="radio" name="cstyle" value="r"><span>山脊</span></label>
+  <label><input type="radio" name="cstyle" value="q"><span>琴弦</span></label>
+  <label><input type="radio" name="cstyle" value="g"><span>轨道格</span></label>
+</fieldset>
+
+<div class="page">
+  <header class="mast">
+    <h1>曲风探针</h1>
+    <p class="lede">曲风识别与分轨可视化</p>
+  </header>
+
+  <section class="hero" aria-label="开始">
+    <div class="stage-wrap">
+      <div class="stage hero-stage" id="hero-stage"></div>
+      <p class="caption" id="caption" aria-live="polite" hidden><span class="cap-num"></span><span class="cap-name"></span></p>
+    </div>
+    <div id="player-ui"></div>
+    <div class="hero-actions">
+      <label class="drop" id="drop">
+        <strong>拖入音频</strong>
+        <span>或点击选择文件</span>
+        <input class="visually-hidden" id="file" type="file"
+               accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.opus,.aiff,.aif">
+      </label>
+      <div id="split-slot"></div>
+      <button class="btn demo" id="demo-btn" type="button">演示</button>
+    </div>
+  </section>
+
+  <div id="results"></div>
+  <p class="visually-hidden" role="status" id="announcer"></p>
+
+  <footer class="notes">
+    <p>文件仅在本机处理</p>
+  </footer>
+</div>
+
+<template id="sheet-tpl">
+  <article class="sheet">
+    <header class="slug">
+      <h2 class="title"></h2>
+      <span class="meta"></span>
+    </header>
+    <div class="status">
+      <span class="status-text">排队中</span>
+      <progress aria-label="分析进度"></progress>
+    </div>
+    <div class="body" hidden></div>
+  </article>
+</template>
+
+<script src="/static/stage-a.js"></script>
+<script src="/static/stage-c2d.js"></script>
+<script src="/static/stage-c.js"></script>
+<script src="/static/stage-tracks.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

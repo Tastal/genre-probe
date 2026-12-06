@@ -1,0 +1,167 @@
+/* 方案 C「轨道」：3D 粒子星系铺满整个窗口当背景，文字和控件是浮在上面的小窗。 */
+:root[data-skin="c"] {
+  --bg: #070B18; --fg: #EFE7D2; --muted: #A2A8BC;
+  --rule: rgb(239 231 210 / .2);
+  --glass: rgb(9 14 30 / .56);
+  --accent: #F7CB5E; --focus: #F7CB5E;
+  --s-drums: #FF7A5C; --s-bass: #7C8CFF; --s-other: #52E0C4; --s-vocals: #F7CB5E;
+  --font-display: "Cormorant Garamond", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --font-body: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --prog-track: var(--rule); --prog-fill: var(--accent);
+  --stage-ratio: auto;
+  color-scheme: dark;
+
+  /* 整页都能拖动旋转画面，所以文字不参与选中 */
+  body { line-height: 1.7; cursor: grab; user-select: none; -webkit-user-select: none; }
+  button, label, input { cursor: pointer; }
+
+  /* 画布固定铺满窗口，在所有内容后面 */
+  .stage { position: fixed; inset: 0; block-size: auto; aspect-ratio: auto; z-index: -1; overflow: hidden; }
+
+  /* 浮窗：半透明 + 背景模糊；边框跟着底鼓亮，层数越多越亮 */
+  .player, .sheet, .drop {
+    background: var(--glass); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    border: 1px solid rgb(239 231 210 / calc(.18 + var(--kick, 0) * var(--layers, 0) * .12));
+    border-radius: 18px;
+    box-shadow: 0 0 calc(var(--kick, 0) * var(--layers, 0) * 9px) rgb(255 122 92 / .35);
+  }
+
+  .mast h1 {
+    font: 700 clamp(24px, 2.4vw, 34px)/1.2 var(--font-body); letter-spacing: .36em;
+    text-shadow: 0 0 calc(6px + var(--level, 0) * 40px) rgb(239 231 210 / .7);
+  }
+  .lede { margin-block-start: 6px; font-size: 13px; color: var(--muted); }
+
+  .caption { margin: 0; align-items: baseline; min-block-size: 0; text-shadow: 0 0 calc(var(--level, 0) * 30px) rgb(247 203 94 / .6); }
+  .cap-num { font: italic 600 clamp(22px, 2.6vw, 34px)/1.1 var(--font-display); color: var(--c, var(--muted)); }
+  .cap-num:empty { display: none; }
+  .cap-name { font-size: 15px; color: var(--muted); letter-spacing: .1em; }
+  .caption[data-stem] .cap-name { font-size: clamp(30px, 3.6vw, 52px); font-weight: 700; line-height: 1.1; color: var(--fg); letter-spacing: .12em; }
+
+  .btn { background: var(--glass); border: 1px solid var(--rule); border-radius: 999px; padding: 9px 22px; transition: background-color .2s, color .2s, border-color .2s; }
+  .btn:hover { border-color: var(--fg); }
+  .btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 700; letter-spacing: .12em; }
+  .btn.primary:hover { background: var(--accent); border-color: var(--accent); }
+  .split-btn { padding: 0 34px; font-size: 17px; box-shadow: 0 0 26px rgb(239 231 210 / .35); }
+  .split-btn:disabled { background: var(--glass); color: var(--fg); border-color: var(--accent); cursor: progress; box-shadow: none; }
+
+  .hero-actions { align-items: stretch; gap: 10px; }
+  .drop { flex: 0 1 auto; border-radius: 999px; padding: 11px 26px; transition: border-color .2s; }
+  .drop strong { font-size: 16px; font-weight: 700; letter-spacing: .1em; line-height: 1.4; }
+  .drop span { font-size: 12px; color: var(--muted); }
+  .drop:hover { border-color: var(--fg); }
+  body.dragging .drop { border-color: var(--accent); box-shadow: 0 0 34px rgb(247 203 94 / .4); }
+  .btn.demo { background: none; border: 0; padding: 4px 6px; border-radius: 4px; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 4px; align-self: center; }
+  .btn.demo:hover { color: var(--fg); }
+  #split-slot .error { color: #FF9B8A; font-size: 13px; }
+
+  /* 播放控制浮窗 */
+  .player { padding: 14px 16px; display: grid; gap: 12px; }
+  .transport { gap: 16px; }
+  .modes { gap: 18px; }
+  .mode { background: none; border: 0; border-block-end: 1px solid transparent; padding: 4px 2px; color: var(--muted); letter-spacing: .1em; }
+  .mode[aria-pressed="true"] { color: var(--fg); border-block-end-color: var(--fg); }
+  .play {
+    inline-size: 62px; block-size: 62px; border-radius: 50%; border: 1px solid var(--fg); background: transparent;
+    letter-spacing: .08em; transition: background-color .2s, color .2s;
+  }
+  .player[data-playing] .play { background: var(--fg); color: var(--bg); box-shadow: 0 0 calc(8px + var(--kick, 0) * 40px) rgb(239 231 210 / .6); }
+
+  .passes { flex-wrap: wrap; gap: 6px 18px; }
+  .pass { flex: 0 0 auto; padding-block-end: 6px; font-size: 14px; color: var(--muted); }
+  .pass::after { content: ""; position: absolute; inset: auto auto 0 0; block-size: 1px; inline-size: calc(var(--p, 0) * 100%); background: var(--fg); }
+  .pass:not([data-state="now"], [data-state="done"]) .dots i { opacity: .35; }
+  .pass[data-state="now"] { color: var(--fg); }
+  .pass[data-state="now"] .dots i { box-shadow: 0 0 10px var(--c); }
+
+  .chips { grid-template-columns: 1fr 1fr; }
+  .chip {
+    border: 1px solid var(--rule); border-radius: 999px; padding: 4px 4px 4px 16px;
+    box-shadow: 0 0 calc(var(--level) * 22px) color-mix(in srgb, var(--c) 55%, transparent);
+  }
+  .chip[data-on="0"] { opacity: .4; }
+  .chip-toggle { justify-content: center; }
+  .chip-name { font-size: 15px; font-weight: 700; color: var(--c); }
+  .solo, .expand { border: 1px solid var(--rule); border-radius: 999px; background: none; padding: 2px 12px; font-size: 12px; }
+  .expand { margin-inline-start: 4px; }
+  .expand[aria-expanded="true"] { border-color: var(--c); color: var(--c); }
+  .kids { padding: 2px 4px 6px 16px; }
+  .kid { border: 1px solid var(--c); border-radius: 999px; background: color-mix(in srgb, var(--c) 16%, transparent); padding: 3px 14px; font-size: 13px; }
+  .kid[aria-pressed="false"] { background: none; border-color: var(--rule); }
+  .solo[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: var(--bg); }
+
+  .overview { color: var(--fg); border-block-end: 1px solid var(--rule); block-size: 44px; }
+  .time { font: 600 16px/1 var(--font-display); color: var(--muted); }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  /* 分析结果浮窗 */
+  .sheet { padding: 18px 20px 20px; }
+  .slug { gap: 8px; }
+  .title { font-size: 14px; font-weight: 400; letter-spacing: .04em; }
+  .meta { font-size: 13px; color: var(--muted); }
+  .status-text { color: var(--muted); font-size: 13px; }
+  progress { block-size: 2px; }
+  .body { display: block; }
+  .verdict { margin-block-start: 10px; }
+  .genre {
+    font: italic 600 clamp(40px, 4.2vw, 68px)/1 var(--font-display); text-wrap: balance;
+    text-shadow: 0 0 calc(var(--level, 0) * 50px) rgb(247 203 94 / .6);
+    @media (prefers-reduced-motion: no-preference) { animation: c-rise .9s cubic-bezier(.2, .7, .2, 1) both; }
+  }
+  .genre-sub { margin-block-start: 4px; font: 500 18px/1.3 var(--font-display); letter-spacing: .04em; }
+  .genre-sub.pick { margin-block-start: 8px; font-size: clamp(22px, 2vw, 30px); color: var(--accent); }
+  .level { margin-block-start: 6px; font-size: 13px; color: var(--muted); }
+  .warn { margin-block-start: 10px; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent); font-size: 13px; }
+  .error { margin-block: 10px; color: #FF9B8A; font-size: 14px; }
+  .specs { margin-block-start: 16px; border-block: 1px solid var(--rule); }
+  .spec { padding: 10px 8px; }
+  .spec:first-child { padding-inline-start: 0; }
+  .spec + .spec { border-inline-start: 1px solid var(--rule); }
+  .spec .value { font: 600 clamp(22px, 1.9vw, 28px)/1.1 var(--font-display); white-space: nowrap; text-shadow: 0 0 calc(var(--kick, 0) * 22px) rgb(239 231 210 / .7); }
+  .spec .label { font-size: 12px; color: var(--muted); }
+  .spec .sub { font-size: 11.5px; color: var(--muted); }
+  .block h3 { margin-block: 16px 6px; font-size: 12px; font-weight: 400; letter-spacing: .2em; color: var(--muted); }
+  .strip { display: none; }
+  .row { grid-template-columns: minmax(96px, 42%) 1fr 44px; padding-block: 3px; font-size: 13px; }
+  .row .track { block-size: 1px; background: var(--rule); }
+  .row .fill { block-size: 3px; translate: 0 -1px; background: var(--fg); border-radius: 2px; }
+  .styles .row .fill { background: var(--accent); }
+  .row .pct { font: 600 15px/1 var(--font-display); }
+
+  .notes { font-size: 12px; color: var(--muted); }
+
+  /* drop 之后：标题和字幕更亮 */
+  &[data-drop] .caption { text-shadow: 0 0 calc(14px + var(--kick, 0) * 46px) rgb(247 203 94 / .9); }
+  &[data-drop] .mast h1 { text-shadow: 0 0 calc(14px + var(--kick, 0) * 50px) rgb(255 122 92 / .9); }
+
+  /* 宽屏：不滚动，左边是标题和控制，右边是分析结果，中间留给星系 */
+  @media (min-width: 1100px) and (min-height: 620px) {
+    body { overflow: hidden; }
+    .page {
+      display: grid; block-size: 100dvh; padding: 26px 30px 20px;
+      grid-template-columns: minmax(300px, 380px) 1fr minmax(300px, 380px);
+      grid-template-rows: auto 1fr auto auto; gap: 14px 24px;
+    }
+    .hero { display: contents; }
+    .mast { grid-area: 1 / 1; }
+    .stage-wrap { grid-area: 2 / 1; align-self: end; }
+    #player-ui { grid-area: 3 / 1; margin: 0; }
+    /* 细分层全展开时控制面板会变高；窗口矮的时候让它自己滚动，不要被裁掉 */
+    #player-ui .player { max-block-size: calc(100dvh - 200px); overflow-y: auto; }
+    .hero-actions { grid-area: 4 / 1; flex-wrap: nowrap; }
+    #results { grid-area: 1 / 3 / 5 / 4; align-self: center; margin: 0; max-block-size: calc(100dvh - 120px); overflow: auto; }
+    .notes { grid-area: 4 / 2; align-self: end; justify-self: center; }
+  }
+
+  /* 窄屏：画布仍是固定的背景，内容从星系下面开始往下排 */
+  @media not ((min-width: 1100px) and (min-height: 620px)) {
+    .page { padding-block-start: 22px; }
+    .mast { text-align: center; }
+    .stage-wrap { margin-block-start: min(64vh, 110vw); }
+    .caption { justify-content: center; }
+    .hero-actions { margin-block-start: 12px; justify-content: center; }
+    #results { margin-block-start: 16px; }
+    .notes { margin-block-start: 20px; text-align: center; }
+  }
+}
+@keyframes c-rise { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: blur(0); } }

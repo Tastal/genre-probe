@@ -1,0 +1,183 @@
+"""把网页版打包到 dist/：一个纯静态网站，放到任何静态托管（EdgeOne Pages、Cloudflare Pages 等）就能用。
+
+用法（Windows 或 WSL 的 Python 都行，不需要额外安装东西）：
+    python tools/build_web.py
+
+网页版和本地版共用 static/ 里的页面和脚本，区别是：
+- 分析在访客的浏览器里做（web/analyzer.js 解码，web/analyzer-worker.js 算曲风、web/rhythm-worker.js 算 BPM 和调性，
+  两个线程同时跑），歌不上传
+- 分轨按钮点了显示“即将上线”，并记一次点击（填了百度统计 ID 才会发出去）
+- 字体改成自带的（国内打不开 Google Fonts）
+设置在 web/site.json：外观（skin a / c，C 的画面 cstyle）、是否保留“设计方案”切换、百度统计 ID、源代码地址。
+模型文件先用 tools/make_web_model.py 生成到 web/models/。
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+STATIC = HERE / "static"
+WEB = HERE / "web"
+DIST = HERE / "dist"
+MARK = ".genre-probe-dist"   # dist 里有这个文件才会被整个清掉，防止删错目录
+
+STATIC_FILES = ["base.css", "skin-a.css", "skin-c.css", "stage-a.js", "stage-c2d.js", "stage-c.js",
+                "stage-tracks.js", "app.js"]
+WEB_FILES = ["analyzer.js", "analyzer-worker.js", "rhythm-worker.js", "site.js"]
+MODEL_FILES = ["discogs-effnet.onnx", "discogs400-labels.json", "house_sub_head.json", "musicnn-mel.json"]
+
+# 不需要跨源隔离（COOP/COEP）：两个分析线程各自单线程运行，用不到 SharedArrayBuffer，
+# 不发这两个头，也就不会挡住百度统计这类第三方脚本
+HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+}
+ASSET_CACHE = "public, max-age=604800"   # 脚本、模型带 ?v= 版本号，换版本会重新下载
+PAGE_CACHE = "no-cache"
+
+
+def fail(msg: str) -> None:
+    sys.exit(f"打包失败：{msg}")
+
+
+def must_sub(pattern: str, repl: str, text: str, what: str, flags: int = 0, count: int = 0) -> str:
+    new, n = re.subn(pattern, repl, text, count=count, flags=flags)
+    if n == 0:
+        fail(f"static/index.html 里找不到{what}，页面结构变了，请更新 tools/build_web.py")
+    return new
+
+
+def copy(src: Path, dst: Path) -> None:
+    if not src.is_file():
+        fail(f"缺少文件 {src.relative_to(HERE)}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+
+
+def build_index(cfg: dict, v: str) -> str:
+    s = (STATIC / "index.html").read_text(encoding="utf-8")
+    attrs = f'lang="zh-CN" data-mode="web" data-cstyle="{html.escape(cfg["cstyle"])}"'
+    s = must_sub(r'<html lang="zh-CN">', f"<html {attrs}>", s, "<html> 标签")
+    s = must_sub(r"<title>.*?</title>",
+                 f'<title>{html.escape(cfg["title"])}</title>\n'
+                 f'<meta name="description" content="{html.escape(cfg["description"])}">', s, "<title>")
+
+    skin = cfg["skin"]
+    if skin not in ("a", "c"):
+        fail('web/site.json 里 skin 只能是 "a" 或 "c"')
+    if cfg.get("keep_switch"):
+        init = (f'try {{ document.documentElement.dataset.skin = localStorage.getItem("gpSkin") || "{skin}"; }}\n'
+                f'  catch {{ document.documentElement.dataset.skin = "{skin}"; }}')
+    else:
+        init = f'document.documentElement.dataset.skin = "{skin}";'
+    s = must_sub(r"(<script>\s*// 在首次绘制前定下设计方案，避免闪一下\s*)try \{.*?\}\s*catch \{.*?\}",
+                 lambda m: m.group(1) + init, s, "设计方案初始化脚本", flags=re.S)
+
+    # 国内打不开 Google Fonts：换成自带的西文字体，中文用系统字体
+    s = must_sub(r'<link rel="preconnect" href="https://fonts\.googleapis\.com">\s*'
+                 r'<link rel="preconnect" href="https://fonts\.gstatic\.com" crossorigin>\s*'
+                 r"<!--.*?-->\s*<link rel=\"stylesheet\" media=\"print\"[^>]*fonts\.googleapis\.com[^>]*>",
+                 f'<link rel="stylesheet" href="static/fonts/fonts.css?v={v}">', s, "Google Fonts 链接", flags=re.S)
+    s = must_sub(r'(href|src)="/static/([\w.-]+)"', lambda m: f'{m.group(1)}="static/{m.group(2)}?v={v}"', s,
+                 "/static/ 引用")
+    s = must_sub(r'(<script src="static/app\.js\?v=\w+"></script>)',
+                 f'<script src="web/site.js?v={v}"></script>\n<script src="web/analyzer.js?v={v}"></script>\n'
+                 r"\1", s, "app.js 的 <script>")
+
+    if not cfg.get("keep_switch"):
+        s = must_sub(r'<fieldset class="switch( variant)?">.*?</fieldset>\s*', "", s, "设计方案切换", flags=re.S)
+
+    s = must_sub(r'<footer class="notes">\s*<p>.*?</p>\s*</footer>',
+                 '<footer class="notes">\n    <p>歌只在你的浏览器里分析，不会上传。</p>\n'
+                 '    <p><a href="about.html">模型与开源许可</a></p>\n  </footer>', s, "页脚", flags=re.S)
+
+    tongji = (cfg.get("baidu_tongji") or "").strip()
+    if tongji:
+        if not re.fullmatch(r"[0-9a-f]{32}", tongji):
+            fail("web/site.json 里 baidu_tongji 应该是 32 位的统计 ID（hm.js? 后面那串）")
+        snippet = ('<script>\n  var _hmt = _hmt || [];\n  (function () {\n'
+                   '    var hm = document.createElement("script");\n'
+                   f'    hm.src = "https://hm.baidu.com/hm.js?{tongji}";\n'
+                   '    var s = document.getElementsByTagName("script")[0];\n'
+                   '    s.parentNode.insertBefore(hm, s);\n  })();\n</script>\n</head>')
+        s = must_sub(r"</head>", snippet, s, "</head>", count=1)
+    return s
+
+
+def build_about(cfg: dict) -> str:
+    s = (WEB / "about.html").read_text(encoding="utf-8")
+    src = (cfg.get("source_url") or "").strip()
+    source = (f'\n  <h2>本站源代码</h2>\n  <p><a href="{html.escape(src)}">{html.escape(src)}</a></p>\n'
+              if src else "")
+    return s.replace("{{TITLE}}", html.escape(cfg["title"])).replace("{{SOURCE}}", source)
+
+
+def headers_files(dist: Path) -> None:
+    # Cloudflare Pages / Netlify 的写法
+    lines = ["/*"] + [f"  {k}: {val}" for k, val in HEADERS.items()]
+    lines += ["", "/static/*", f"  Cache-Control: {ASSET_CACHE}", "", "/web/*", f"  Cache-Control: {ASSET_CACHE}",
+              "", "/", f"  Cache-Control: {PAGE_CACHE}", "", "/index.html", f"  Cache-Control: {PAGE_CACHE}", ""]
+    (dist / "_headers").write_text("\n".join(lines), encoding="utf-8")
+    # EdgeOne Pages 的写法（edgeone.json）
+    hdr = lambda d: [{"key": k, "value": val} for k, val in d.items()]
+    conf = {"headers": [
+        {"source": "/*", "headers": hdr(HEADERS)},
+        {"source": "/static/*", "headers": hdr({"Cache-Control": ASSET_CACHE})},
+        {"source": "/web/*", "headers": hdr({"Cache-Control": ASSET_CACHE})},
+        {"source": "/", "headers": hdr({"Cache-Control": PAGE_CACHE})},
+        {"source": "/index.html", "headers": hdr({"Cache-Control": PAGE_CACHE})},
+    ]}
+    (dist / "edgeone.json").write_text(json.dumps(conf, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def main() -> None:
+    cfg = json.loads((WEB / "site.json").read_text(encoding="utf-8"))
+    if DIST.exists():
+        if not (DIST / MARK).is_file():
+            fail(f"{DIST} 已存在但不是打包生成的目录，不敢删，请先自己移走")
+        shutil.rmtree(DIST)
+    DIST.mkdir()
+    (DIST / MARK).write_text("由 tools/build_web.py 生成，重新打包时整个目录会被清空。\n", encoding="utf-8")
+
+    for f in STATIC_FILES:
+        copy(STATIC / f, DIST / "static" / f)
+    for f in (WEB / "fonts").iterdir():
+        copy(f, DIST / "static" / "fonts" / f.name)
+    for f in WEB_FILES:
+        copy(WEB / f, DIST / "web" / f)
+    for f in MODEL_FILES:
+        copy(WEB / "models" / f, DIST / "web" / "models" / f)
+    for f in (WEB / "vendor").rglob("*"):
+        if f.is_file():
+            copy(f, DIST / "web" / "vendor" / f.relative_to(WEB / "vendor"))
+
+    # 版本号：所有文件内容的哈希。内容一变，页面引用的网址就变，访客的浏览器会重新下载
+    h = hashlib.sha256()
+    for f in sorted(p for p in DIST.rglob("*") if p.is_file()):
+        h.update(str(f.relative_to(DIST)).encode())
+        h.update(f.read_bytes())
+    v = h.hexdigest()[:10]
+
+    (DIST / "index.html").write_text(build_index(cfg, v), encoding="utf-8")
+    (DIST / "about.html").write_text(build_about(cfg), encoding="utf-8")
+    headers_files(DIST)
+
+    total = sum(p.stat().st_size for p in DIST.rglob("*") if p.is_file())
+    first = sum((DIST / "web" / p).stat().st_size for p in
+                ["models/discogs-effnet.onnx", "vendor/ort/ort-wasm-simd-threaded.wasm",
+                 "vendor/essentia/essentia-wasm.web.wasm"])
+    print(f"已打包到 {DIST}（版本 {v}，共 {total / 1e6:.1f} MB；第一次分析要下载约 {first / 1e6:.0f} MB 模型）")
+    print(f"外观：方案 {cfg['skin'].upper()}" + ("，保留切换开关" if cfg.get("keep_switch") else ""))
+    if not (cfg.get("baidu_tongji") or "").strip():
+        print("提醒：还没填百度统计 ID（web/site.json 的 baidu_tongji），分轨按钮的点击不会被统计")
+    if not (cfg.get("source_url") or "").strip():
+        print("提醒：还没填源代码地址（web/site.json 的 source_url）。用了 AGPL 的 essentia.js，上线后要公开网页源代码")
+
+
+if __name__ == "__main__":
+    main()

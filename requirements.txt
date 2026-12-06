@@ -1,0 +1,5 @@
+essentia-tensorflow==2.1b6.dev1438
+numpy==2.5.5
+demucs==4.1.0
+soundfile==0.14.0
+PyYAML==6.0.4

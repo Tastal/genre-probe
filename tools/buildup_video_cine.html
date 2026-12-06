@@ -1,0 +1,1057 @@
+<!doctype html>
+<!-- Cinematic synthwave look for breakdown videos. Same contract as buildup_video.html:
+     init(data, cues, coverUrl, logoUrl) then renderAt(t), a pure function of t.
+     The backdrop is buildup_gl.js (WebGL2, needs the GPU flags in render_buildup_video.py). Lanes and captions
+     sit on a soft scrim instead of panels; the car and all glows go through the bloom pass. -->
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<script src="buildup_cine.js"></script>
+<script>
+const W = 1080, H = 1920;
+const out = document.getElementById("c").getContext("2d");
+const uiC = document.createElement("canvas"); uiC.width = W; uiC.height = H;
+const ctx = uiC.getContext("2d");                 // crisp UI, drawn over the GL frame
+const spr = document.createElement("canvas"); spr.width = W; spr.height = H;
+const sx = spr.getContext("2d");
+const IVORY = "#FBF4FF", MUTED = "#C9B8E6", DIM = "#6E5E92", GOLD = "#FFD76A";
+const COLOR = { kick: "#FF6B5A", perc: "#FFB07A", bass: "#8C9BFF", pad: "#4FF0D0", vocal: "#FFD35E", sax: "#FF5FB8" };
+const FONT = '"Noto Sans SC", "Microsoft YaHei", sans-serif';
+const LATIN = 'Bahnschrift, "Noto Sans SC", sans-serif';
+const SERIF = '"Noto Serif SC", "Songti SC", SimSun, serif';
+
+// layout: keep clear of the top 240 px, the bottom ~480 px and the right-hand button column (x > ~950 from
+// y ~900 down). Default column 150..930, centred on the frame; "layout": "left" (chosen for Fatal Obsession,
+// 2026-12-05) uses 90..890, which leaves more room beside Douyin's buttons
+const HZ = 768, FOC = 1152;                       // horizon row and focal length (ground meets the bottom at depth 1)
+const SUN = { y: 662, r: 196 };
+let LX = 150;                                     // lane labels, caption and header left edge
+let X0 = 342, X1 = 940, LW = X1 - X0;             // waveforms / step board area
+let LANE_TOP = 806, LANE_H = 72;                  // step styles move the lanes down to make room for the beat ruler
+let PLAY_X = X0 + Math.round(0.3 * LW);
+const CAP_TOP = 1262;
+let SCRIM = [104, 780, 976, 1530];                // centred on x = 540; the bottom clears the 2nd caption line so road dashes stay hidden behind it
+const COVER = { x: 150, y: 236, s: 180 };
+
+let D, C, PPS, BAR_T, FADE0, FADE1, CUES, FLASH_T, IMG = null, LOGO = null, G, OUT;
+let STYLE = "wave", ST = null, BEATNUM = [], LH = null;      // LH: per-lane heights (melody styles only)
+let INLINE = false, CAP_X = 0, STACK = null, TRAIN = false, TR_U = 0;                  // inline captions open under their lane (see stackAt)
+const laneH = i => LH ? LH[i] : LANE_H;
+const laneY = i => { let y = LANE_TOP; for (let k = 0; k < i; k++) y += laneH(k); return y; };
+
+window.init = function (data, cues, coverUrl, logoUrl) {
+  D = data; C = cues;
+  // "layout": "left" brings back the earlier left-aligned column (90..890) for comparison
+  if (C.layout === "left") { LX = 90; X0 = 282; X1 = 890; LW = X1 - X0; PLAY_X = X0 + Math.round(0.3 * LW); SCRIM = [44, 780, 936, 1530]; COVER.x = 90; }
+  if (C.lanes_style === "train") PLAY_X = X0 + Math.round(0.36 * LW);
+  PPS = LW / (8 * D.beat);
+  BAR_T = k => D.bars[String(k)];
+  FADE0 = BAR_T(D.end_bar - 1); FADE1 = BAR_T(D.end_bar);
+  OUT = C.outro ? BAR_T(C.outro.bar) : null;
+  CUES = C.cues.map(c => ({ ...c, t: c.bar <= D.start_bar ? 0 : BAR_T(c.bar) }))
+    .filter(c => OUT == null || c.t < OUT).sort((a, b) => a.t - b.t);
+  FLASH_T = CUES.filter(c => c.flash_all).map(c => c.t);
+  STYLE = C.lanes_style && D.steps ? C.lanes_style : "wave";      // steps | roll | marks need video-steps.json
+  ST = D.steps || null;
+  if (STYLE !== "wave") { LANE_TOP = 838; LANE_H = 66; SCRIM[1] = 764; }   // scrim also covers the ruler
+  TRAIN = STYLE === "train";                                    // the board scrolls past a fixed playhead and never resets
+  MSTYLE = (STYLE === "steps" || TRAIN) && ST && ST.melody ? (C.melody_style || null) : null;   // line | notes | band
+  // pitch needs height: melodic lanes get 88 px, the grid lanes 60 (lanes start 8 px higher, end 12 px lower)
+  if (MSTYLE) { LANE_TOP = 830; LH = D.layers.map(L => MELODIC[L.id] && ST.melody[L.id] ? 88 : 60); }
+  // captions open under the lane they talk about ("captions": "bottom" keeps the old fixed block under the lanes);
+  // the whole stack sits higher because nothing is parked below it any more
+  INLINE = C.captions !== "bottom";
+  if (INLINE) LANE_TOP = C.lanes_top || 650;
+  CAP_X = LX + 26;                                              // caption text lines up with the lane names
+  // a cue without a lane (Break, the summary card) stays under the lane of the cue before it
+  let a = D.layers.length - 1;
+  CUES.forEach(c => { const j = D.layers.findIndex(L => L.id === c.layer); if (j >= 0) a = j; c.anchor = a; });
+  // beat number (1..4) of every tracked beat, counted from the first bar
+  const b0 = BAR_T(D.start_bar);
+  let i0 = 0; D.beats.forEach((b, i) => { if (Math.abs(b - b0) < Math.abs(D.beats[i0] - b0)) i0 = i; });
+  BEATNUM = D.beats.map((_, i) => ((i - i0) % 4 + 4) % 4 + 1);
+  G = SynthGL.create(W, H, C.scene || "sunset", { sub: C.sub_frames, colors: C.scene_colors });
+  const load = url => new Promise(res => {
+    if (!url) return res(null);
+    const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = url;
+  });
+  window.ready = Promise.all([load(coverUrl), load(logoUrl)]).then(([a, b]) => { IMG = a; LOGO = b; return 1; });
+};
+
+// ---------- helpers ----------
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = x => 1 - Math.pow(1 - clamp01(x), 3);
+const easeInOut = x => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const easeBack = x => { x = clamp01(x); const c = 1.4; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+
+function lit(L, tau) { if (tau < L.on) return 0; return L.fade > 0 ? clamp01((tau - L.on) / L.fade) : 1; }
+function outGain(tau) { return tau <= FADE0 ? 1 : Math.pow(clamp01(1 - (tau - FADE0) / (FADE1 - FADE0)), 2); }
+function envMax(L, a, b) {
+  const hz = D.env_hz, n = L.env.length;
+  const i0 = Math.max(0, Math.floor(a * hz)), i1 = Math.min(n - 1, Math.ceil(b * hz));
+  let m = 0; for (let i = i0; i <= i1; i++) if (L.env[i] > m) m = L.env[i];
+  return i1 < i0 ? 0 : m / 255;
+}
+function envMean(L, a, b) {
+  const hz = D.env_hz, n = L.env.length;
+  const i0 = Math.max(0, Math.floor(a * hz)), i1 = Math.min(n - 1, Math.ceil(b * hz));
+  let s = 0; for (let i = i0; i <= i1; i++) s += L.env[i];
+  return i1 < i0 ? 0 : s / (i1 - i0 + 1) / 255;
+}
+function beatAt(t) {
+  const b = D.beats, n = b.length;
+  if (t <= b[0]) return (t - b[0]) / D.beat;
+  if (t >= b[n - 1]) return n - 1 + (t - b[n - 1]) / D.beat;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m] <= t) lo = m; else hi = m; }
+  return lo + (t - b[lo]) / (b[lo + 1] - b[lo]);
+}
+function sceneState(t) {
+  let e = 0;
+  for (const L of D.layers) { const k = lit(L, t); if (k) e += k * envMean(L, t - 0.6, t); }
+  const K = D.layers[0], hz = D.env_hz;
+  let kick = 0;
+  if (lit(K, t)) for (let i = Math.floor((t - 0.2) * hz); i <= Math.floor(t * hz); i++) {
+    if (i < 0 || i >= K.env.length) continue;
+    kick = Math.max(kick, K.env[i] / 255 * Math.exp(-(t - i / hz) / 0.09));
+  }
+  const g = outGain(t);
+  return { beat: beatAt(t), energy: clamp01(e / 1.8), kick: kick * g, fade: g };
+}
+
+function wrap(text, maxW) {
+  const toks = text.match(/[A-Za-z0-9.&'’\-]+|\s+|./g) || [];
+  const lines = []; let cur = "";
+  for (const tk of toks) {
+    const next = cur + tk;
+    if (ctx.measureText(next).width > maxW && cur.trim() && !/^[，。、：；！？）」』]$/.test(tk)) { lines.push(cur.trim()); cur = tk.trimStart(); }
+    else cur = next;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+function wrapEven(text, maxW) {
+  const parts = text.split(/(?<=[，：；。＋])/).filter(Boolean);
+  const lines = []; let cur = "";
+  for (const p of parts) {
+    if (!cur || ctx.measureText((cur + p).trimEnd()).width <= maxW) { cur += p; continue; }
+    lines.push(cur.trim()); cur = p.trimStart();
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines.flatMap(l => ctx.measureText(l).width <= maxW ? [l] : wrap(l, maxW));
+}
+function fitFont(text, weight, size, maxW, fam) {
+  for (let s = size; s > 20; s -= 2) { ctx.font = `${weight} ${s}px ${fam || FONT}`; if (ctx.measureText(text).width <= maxW) return s; }
+  return 20;
+}
+function shadowText(g, text, x, y, color, blur) {
+  g.save(); g.shadowColor = "rgba(0,0,0,0.8)"; g.shadowBlur = blur || 12; g.shadowOffsetY = 2;
+  g.fillStyle = color; g.fillText(text, x, y); g.restore();
+}
+
+// ---------- the car (rear view), drawn into the sprite layer so its lights bloom ----------
+function drawCar(g, t, s) {
+  const sway = Math.sin(t * 0.9) * 10 + Math.sin(t * 0.37 + 1) * 6;
+  const cx = W / 2 + sway, base = 1782 - 2 * s.kick, w = 470;
+  const L = cx - w / 2, R = cx + w / 2;
+  g.save();
+  // road contact shadow and cyan underglow
+  g.save(); g.filter = "blur(18px)"; g.fillStyle = "rgba(60,235,255,0.38)";
+  g.beginPath(); g.ellipse(cx, base + 6, w * 0.5, 22, 0, 0, Math.PI * 2); g.fill(); g.restore();
+  g.fillStyle = "rgba(0,0,0,0.75)"; g.beginPath(); g.ellipse(cx, base + 2, w * 0.5, 14, 0, 0, Math.PI * 2); g.fill();
+  // taillight reflections on the wet road
+  const tl = 0.85 + 0.35 * s.kick;
+  for (const x of [L + 75, R - 75]) {
+    g.save(); g.translate(x, base + 4); g.scale(0.55, 2.6);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, 34);
+    rg.addColorStop(0, `rgba(255,70,120,${0.22 * tl})`); rg.addColorStop(0.5, `rgba(255,50,110,${0.06 * tl})`); rg.addColorStop(1, "rgba(255,50,110,0)");
+    g.fillStyle = rg; g.fillRect(-40, 0, 80, 40); g.restore();
+  }
+  // tyres
+  g.fillStyle = "#050208";
+  g.beginPath(); g.roundRect(L + 14, base - 64, 78, 66, 10); g.fill();
+  g.beginPath(); g.roundRect(R - 92, base - 64, 78, 66, 10); g.fill();
+  // lower body / diffuser
+  const body = g.createLinearGradient(0, base - 150, 0, base - 20);
+  body.addColorStop(0, "#2A1440"); body.addColorStop(0.55, "#130822"); body.addColorStop(1, "#07030D");
+  g.fillStyle = body;
+  g.beginPath();
+  g.moveTo(L + 6, base - 34); g.lineTo(L, base - 118); g.quadraticCurveTo(L + 4, base - 150, L + 40, base - 158);
+  g.lineTo(R - 40, base - 158); g.quadraticCurveTo(R - 4, base - 150, R, base - 118); g.lineTo(R - 6, base - 34);
+  g.quadraticCurveTo(R - 10, base - 20, R - 30, base - 20); g.lineTo(L + 30, base - 20); g.quadraticCurveTo(L + 10, base - 20, L + 6, base - 34);
+  g.fill();
+  // diffuser fins
+  g.fillStyle = "#050209"; g.fillRect(cx - 150, base - 40, 300, 20);
+  g.fillStyle = "rgba(255,255,255,0.05)"; for (let i = -4; i <= 4; i++) g.fillRect(cx + i * 30 - 1, base - 40, 2, 20);
+  // exhausts
+  g.fillStyle = "#1a1020"; for (const x of [cx - 120, cx + 120]) { g.beginPath(); g.ellipse(x, base - 30, 18, 9, 0, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = "#000"; for (const x of [cx - 120, cx + 120]) { g.beginPath(); g.ellipse(x, base - 30, 12, 5.5, 0, 0, Math.PI * 2); g.fill(); }
+  // taillight bar: dark housing, bright slats, hot core
+  const ty = base - 128, th = 36;
+  g.fillStyle = "#1a0510"; g.beginPath(); g.roundRect(L + 18, ty, w - 36, th, 6); g.fill();
+  const lg = g.createLinearGradient(L + 18, 0, R - 18, 0);
+  lg.addColorStop(0, `rgba(255,40,90,${tl})`); lg.addColorStop(0.18, `rgba(255,90,130,${tl})`); lg.addColorStop(0.5, `rgba(255,40,90,${0.75 * tl})`);
+  lg.addColorStop(0.82, `rgba(255,90,130,${tl})`); lg.addColorStop(1, `rgba(255,40,90,${tl})`);
+  g.fillStyle = lg; g.beginPath(); g.roundRect(L + 22, ty + 4, w - 44, th - 8, 4); g.fill();
+  g.fillStyle = `rgba(255,235,240,${0.9 * tl})`;
+  g.fillRect(L + 30, ty + 15, 90, 5); g.fillRect(R - 120, ty + 15, 90, 5);
+  g.fillStyle = "rgba(20,4,12,0.75)"; for (let y = ty + 9; y < ty + th - 4; y += 7) g.fillRect(L + 22, y, w - 44, 2);
+  // plate recess (blank)
+  g.fillStyle = "#0b0612"; g.beginPath(); g.roundRect(cx - 62, base - 84, 124, 34, 4); g.fill();
+  g.strokeStyle = "rgba(255,200,240,0.18)"; g.lineWidth = 1.5; g.stroke();
+  // rear deck with a pink sky highlight along the edge
+  g.fillStyle = "#1C0D2E";
+  g.beginPath(); g.moveTo(L + 30, base - 160); g.lineTo(R - 30, base - 160); g.lineTo(R - 62, base - 186); g.lineTo(L + 62, base - 186); g.closePath(); g.fill();
+  let hl = g.createLinearGradient(L, 0, R, 0);
+  hl.addColorStop(0, "rgba(255,110,200,0.15)"); hl.addColorStop(0.5, "rgba(255,190,235,0.95)"); hl.addColorStop(1, "rgba(255,110,200,0.15)");
+  g.fillStyle = hl; g.fillRect(L + 40, base - 161, w - 80, 2.5);
+  // cabin and rear glass reflecting the sunset
+  g.fillStyle = "#12081F";
+  g.beginPath(); g.moveTo(L + 70, base - 186); g.lineTo(R - 70, base - 186); g.lineTo(R - 112, base - 262); g.quadraticCurveTo(cx, base - 274, L + 112, base - 262); g.closePath(); g.fill();
+  const gl_ = g.createLinearGradient(0, base - 262, 0, base - 192);
+  gl_.addColorStop(0, "#1E0B38"); gl_.addColorStop(0.65, "#6E2160"); gl_.addColorStop(1, "#C2536A");
+  g.fillStyle = gl_;
+  g.beginPath(); g.moveTo(L + 92, base - 194); g.lineTo(R - 92, base - 194); g.lineTo(R - 120, base - 254); g.quadraticCurveTo(cx, base - 264, L + 120, base - 254); g.closePath(); g.fill();
+  g.save(); g.clip();
+  g.fillStyle = "rgba(255,255,255,0.18)";
+  g.beginPath(); g.moveTo(cx - 40, base - 270); g.lineTo(cx + 10, base - 270); g.lineTo(cx - 60, base - 190); g.lineTo(cx - 110, base - 190); g.closePath(); g.fill();
+  g.restore();
+  hl = g.createLinearGradient(L, 0, R, 0);
+  hl.addColorStop(0, "rgba(255,150,220,0)"); hl.addColorStop(0.5, "rgba(255,210,240,0.8)"); hl.addColorStop(1, "rgba(255,150,220,0)");
+  g.fillStyle = hl; g.fillRect(L + 130, base - 266, w - 260, 2);
+  // mirrors
+  g.fillStyle = "#12081F";
+  g.beginPath(); g.roundRect(L + 34, base - 214, 40, 20, 6); g.fill(); g.beginPath(); g.roundRect(R - 74, base - 214, 40, 20, 6); g.fill();
+  g.restore();
+}
+
+// ---------- header and album cover ----------
+function coverT() { return C.cover ? BAR_T(C.cover.bar) : null; }
+function drawCoverAt(x, y, s, alpha) {
+  ctx.save(); ctx.globalAlpha *= alpha;   // multiply: the caller's ui fade must carry through
+  ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
+  ctx.fillStyle = "#1A0A30"; ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.clip();
+  if (IMG) ctx.drawImage(IMG, x, y, s, s);
+  else {
+    const g = ctx.createLinearGradient(x, y, x, y + s);
+    g.addColorStop(0, "#140A2E"); g.addColorStop(0.62, "#4A1560"); g.addColorStop(0.63, "#16082A"); g.addColorStop(1, "#0C0518");
+    ctx.fillStyle = g; ctx.fillRect(x, y, s, s);
+    // a banded half sun on a horizon, two road lines
+    const hy = y + s * 0.625, r = s * 0.30, cxs = x + s / 2;
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s * 0.625); ctx.clip();
+    const sg = ctx.createLinearGradient(0, hy - r, 0, hy + r * 0.2);
+    sg.addColorStop(0, "#FFC25A"); sg.addColorStop(0.6, "#FF6A4A"); sg.addColorStop(1, "#FF2F7C");
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(cxs, hy - r * 0.08, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#3A1258";
+    for (let k = 0; k < 4; k++) ctx.fillRect(x, hy - r * (0.50 - 0.15 * k), s, r * (0.022 + 0.022 * k));
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,120,190,0.75)"; ctx.lineWidth = Math.max(1, s * 0.008);
+    ctx.beginPath(); ctx.moveTo(x, hy); ctx.lineTo(x + s, hy);
+    ctx.moveTo(cxs - s * 0.02, hy); ctx.lineTo(x + s * 0.18, y + s); ctx.moveTo(cxs + s * 0.02, hy); ctx.lineTo(x + s * 0.82, y + s); ctx.stroke();
+  }
+  ctx.restore();
+}
+function sheen(x, y, s, p) {
+  if (p <= 0 || p >= 1) return;
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.clip();
+  const c = lerp(-0.4, 1.4, p) * s;
+  const g = ctx.createLinearGradient(x + c - s * 0.3, y, x + c + s * 0.3, y + s * 0.6);
+  g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,0.35)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g; ctx.fillRect(x, y, s, s); ctx.restore();
+}
+
+function drawHeader(t, s, ui) {
+  const T = coverT();
+  const outP = T != null ? easeInOut((t - T) / 0.26) : 0;
+  if (outP < 1 && C.header !== "climax") {                    // "climax": nothing up here until the cover arrives
+    const dy = -30 * outP, A = ui * Math.pow(1 - outP, 2);
+    const line = (k, base, lh, draw) => {                       // k-th header line, rising into its own box
+      const p = introA(t, INTRO.head + 0.09 * k, 0.7); if (p <= 0) return;
+      ctx.save(); ctx.textBaseline = "alphabetic"; ctx.globalAlpha = A * clamp01(p * 1.4);
+      ctx.beginPath(); ctx.rect(0, base + dy - lh + 6, W, lh + 12); ctx.clip();
+      draw(base + dy + (1 - p) * lh * 0.9); ctx.restore();
+    };
+    if (C.kicker) line(0, 288, 44, y => { ctx.font = `600 33px ${SERIF}`; ctx.letterSpacing = "5px"; shadowText(ctx, C.kicker, LX, y, GOLD); ctx.letterSpacing = "0px"; });
+    line(1, 362, 70, y => { fitFont(C.title, 700, 62, X1 - LX, LATIN); shadowText(ctx, C.title, LX, y, IVORY, 16); });
+    line(2, 414, 44, y => { ctx.font = `500 32px ${FONT}`; shadowText(ctx, C.subtitle, LX, y, MUTED); });
+  }
+  if (T == null || t < T + 0.10) return;
+  const cv = C.cover, dt = t - T - 0.10;
+  const p = easeBack(dt / 0.6);
+  const sz = COVER.s * lerp(0.55, 1, p), x = COVER.x + (COVER.s - sz) / 2, y = COVER.y + (COVER.s - sz) / 2;
+  ctx.save(); ctx.globalAlpha = ui;
+  ctx.translate(x + sz / 2, y + sz / 2); ctx.rotate((1 - p) * -0.12); ctx.translate(-(x + sz / 2), -(y + sz / 2));
+  drawCoverAt(x, y, sz, clamp01(dt / 0.2));
+  ctx.restore();
+  // glow behind the cover goes through bloom
+  sx.save(); sx.globalAlpha = ui * clamp01(dt / 0.2) * lerp(0.42, 0.10, clamp01(dt / 1.2));
+  sx.shadowColor = "rgba(255,80,170,1)"; sx.shadowBlur = 22; sx.fillStyle = "rgba(255,80,170,0.9)";
+  sx.beginPath(); sx.roundRect(x + 6, y + 6, sz - 12, sz - 12, 10); sx.fill(); sx.restore();
+  ctx.save(); ctx.globalAlpha = ui; sheen(x, y, sz, (dt - 0.3) / 0.8); ctx.restore();
+  const tx = COVER.x + COVER.s + 30, maxW = X1 - tx;
+  const lines = [
+    { text: cv.title, font: () => fitFont(cv.title, 700, 62, maxW, LATIN), y: 300, color: IVORY, blur: 16 },
+    { text: cv.artist, font: () => fitFont(cv.artist, 600, 32, maxW), y: 352, color: IVORY },
+    { text: cv.album, font: () => fitFont(cv.album, 500, 30, maxW), y: 398, color: MUTED },
+  ];
+  lines.forEach((ln, i) => {
+    const q = easeExpo((t - T - 0.36 - 0.09 * i) / 0.65);
+    if (q <= 0) return;
+    const lh = i === 0 ? 70 : 44;
+    ctx.save(); ctx.globalAlpha = ui * clamp01(q * 1.4); ln.font(); ctx.textBaseline = "alphabetic";
+    ctx.beginPath(); ctx.rect(0, ln.y - lh + 6, W, lh + 12); ctx.clip();
+    shadowText(ctx, ln.text, tx, ln.y + (1 - q) * lh * 0.9, ln.color, ln.blur);
+    ctx.restore();
+  });
+}
+
+// ---------- lanes ----------
+function currentIndex(t) { let k = -1; CUES.forEach((c, i) => { if (c.t <= t + 1e-6) k = i; }); return k; }
+
+function wavePath(g, xs, hs, cy) {
+  g.beginPath(); g.moveTo(xs[0], cy);
+  for (let i = 0; i < xs.length; i++) g.lineTo(xs[i], cy - hs[i]);
+  for (let i = xs.length - 1; i >= 0; i--) g.lineTo(xs[i], cy + hs[i]);
+  g.closePath();
+}
+// ---------- 16th steps (video-steps.json, from the real beats) ----------
+// kick and snare show onset strength; bass shows level per 16th (it re-attacks every step); pad, vocal and sax
+// are sustained, so neighbouring steps join into one bar. Other percussion (toms, cymbals) is a small dot.
+const KIND = { kick: "hit", perc: "hit", bass: "lvl", pad: "sus", vocal: "sus", sax: "sus" };
+// hit strength is the level a hit adds (see tools/buildup_video.py); below this share of the loudest hits nothing is drawn
+const HIT_MIN = { kick: 0.07, perc: 0.10 };
+function stepVal(L, j) {
+  const s = ST.layers[L.id], tj = ST.t[j], kind = KIND[L.id];
+  const raw = (kind === "hit" ? s.hit[j] : s.lvl[j]) / 255;
+  const ht = kind === "hit" ? s.ht[j] : tj;
+  let v = raw * lit(L, ht + 0.03) * outGain(tj);
+  if (v < (kind === "hit" ? (HIT_MIN[L.id] || 0.15) : 0.12)) v = 0;
+  let v2 = 0, ht2 = tj;
+  if (s.hit2) { ht2 = s.ht2[j]; v2 = s.hit2[j] / 255 * lit(L, ht2 + 0.03) * outGain(tj); if (v2 < 0.2) v2 = 0; }
+  return { v, ht, v2, ht2, tj, kind };
+}
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); }
+const pop = dt => dt >= 0 && dt < 0.4 ? Math.exp(-dt / 0.08) : 0;      // 1 at the onset, gone in ~0.3 s
+function curBar(t) { let k = D.start_bar - 1; while (BAR_T(k + 1) != null && BAR_T(k + 1) <= t) k++; return k; }
+function stepPos(t) {      // fractional step index (into ST.t) at time t
+  const a = ST.t; if (t <= a[0]) return 0;
+  let lo = 0, hi = a.length - 1; if (t >= a[hi]) return hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m; else hi = m; }
+  return lo + (t - a[lo]) / (a[hi] - a[lo]);
+}
+// one cell: block for hits/levels, dot for minor percussion; played = full colour, upcoming = faint preview
+function drawCell(L, sv, x, w, cy, ch, col, t, ui, joinNext) {
+  if (sv.v2 > 0) {
+    const played = t >= sv.ht2, k = 1 + 0.5 * pop(t - sv.ht2);
+    ctx.fillStyle = played ? rgba(IVORY, 0.75) : rgba(IVORY, 0.22);
+    ctx.beginPath(); ctx.arc(x + w / 2, cy, (2.5 + 3.5 * sv.v2) * k, 0, Math.PI * 2); ctx.fill();
+  }
+  if (sv.v <= 0) return;
+  const played = t >= sv.ht;
+  const h = lerp(sv.kind === "hit" ? 0.45 : 0.3, 1, sv.v) * ch;
+  const p = sv.kind === "hit" ? pop(t - sv.ht) : 0, k = 1 + 0.28 * p;
+  const ww = (joinNext ? w + (w > 20 ? GRID.gap : 3) + 0.5 : w) , hh = h * k;
+  ctx.fillStyle = played ? col : rgba(col, 0.26);
+  rr(ctx, x - (k - 1) * w / 2, cy - hh / 2, ww + (k - 1) * w, hh, sv.kind === "sus" ? 3 : 5); ctx.fill();
+  if (p > 0.02) {
+    sx.save(); sx.globalAlpha = ui * 0.9 * p; sx.fillStyle = col;
+    rr(sx, x - 4, cy - hh / 2 - 4, w + 8, hh + 8, 7); sx.fill(); sx.restore();
+  }
+}
+
+// A "steps": the board shows one bar, 16 fixed cells; a playhead sweeps across and cells light as it passes
+const GRID = { cw: 30, gap: 5, extra: 8 };
+function gridX(s) {
+  const pitch = GRID.cw + GRID.gap, w = 16 * pitch - GRID.gap + 3 * GRID.extra;
+  return X0 + (LW - w) / 2 + s * pitch + Math.min(3, Math.floor(s / 4)) * GRID.extra;
+}
+function drawStepBoard(t, ui, top, bottom) {
+  const k = curBar(t), j0 = (k - ST.first_bar) * 16;
+  const s = Math.max(0, Math.min(16, stepPos(t) - j0)), cur = Math.min(15, Math.floor(s));
+  // ruler: beat numbers over each group of four
+  ctx.font = `600 26px ${LATIN}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  for (let b = 0; b < 4; b++) {
+    const cx = gridX(4 * b) + (4 * (GRID.cw + GRID.gap) - GRID.gap) / 2, now = Math.floor(cur / 4) === b;
+    shadowText(ctx, String(b + 1), cx, top - 12, now ? IVORY : rgba(MUTED, 0.9), 8);
+    if (now) { sx.save(); sx.globalAlpha = ui * 0.5; sx.font = ctx.font; sx.textAlign = "center"; sx.fillStyle = IVORY; sx.fillText(String(b + 1), cx, top - 12); sx.restore(); }
+  }
+  ctx.textAlign = "left";
+  // the column under the playhead
+  ctx.fillStyle = "rgba(255,240,250,0.07)"; fillV(ctx, gridX(cur) - 2, GRID.cw + 4, top + 4, bottom - 4);
+  return { j0, s };
+}
+// vocal and sax do not sit on the 16th grid: on the step board they get a pitch track instead of cells
+// (video-steps.json "melody", 100 Hz). MSTYLE: line = pitch line drawn by the playhead; notes = one bar per
+// note at its pitch, real length; band = loudness only, a soft band. All share the board's time axis.
+const MELODIC = { vocal: 1, sax: 1 };
+let MSTYLE = null;
+const barEnd = j0 => j0 + 16 < ST.t.length ? ST.t[j0 + 16] : ST.t[j0] + 4 * D.beat;
+const xAt = (tau, j0) => gridX(Math.max(0, Math.min(15.999, stepPos(tau) - j0)));
+function yOf(M, m, y, H) { const a = y + 14, b = y + H - 14; return b - clamp01((m - M.lo) / (M.hi - M.lo)) * (b - a); }
+function melAt(M, tau) { const i = Math.round(tau * M.hz); return i >= 0 && i < M.m.length ? M.m[i] / 10 : 0; }
+function melLane(L, t, y, cy, col, ui, j0, H) {
+  const M = ST.melody[L.id], a = ST.t[j0], b = barEnd(j0), hz = M.hz;
+  // one soft track per beat (not 16 cells): the beat is still readable, the 16ths are not implied
+  const k0 = 0.4 + 0.6 * lit(L, t), ch = H - 22;
+  for (let q = 0; q < 4; q++) {
+    const x = gridX(4 * q), w = gridX(4 * q + 3) + GRID.cw - x;
+    ctx.fillStyle = `rgba(255,225,250,${0.06 * k0})`; rr(ctx, x, cy - ch / 2, w, ch, 6); ctx.fill();
+  }
+  const gain = tau => lit(L, tau) * outGain(tau);
+  const loud = tau => envMax(L, tau - 0.012, tau + 0.012);
+  if (MSTYLE === "notes") {
+    for (const n of M.notes) {
+      const on = Math.max(n[0], a, L.on), off = Math.min(n[1], b);
+      if (off <= on || gain(on + 0.02) <= 0) continue;
+      const g = Math.max(gain(on + 0.02), gain(off - 0.01)), x0 = xAt(on, j0), x1 = Math.max(x0 + 6, off >= b ? gridX(15) + GRID.cw : xAt(off, j0));
+      const yy = yOf(M, n[2], y, H), p = n[0] >= a ? pop(t - n[0]) : 0, h = 9 * (1 + 0.35 * p);
+      ctx.fillStyle = rgba(col, 0.24 * g); rr(ctx, x0, yy - h / 2, x1 - x0, h, h / 2); ctx.fill();
+      if (t > on) {
+        const xp = Math.min(x1, Math.max(x0 + 6, xAt(Math.min(t, off), j0)));
+        const gp = gain(Math.min(Math.max(t, on), off));
+        ctx.fillStyle = rgba(col, gp); rr(ctx, x0, yy - h / 2, xp - x0, h, h / 2); ctx.fill();
+        sx.save(); sx.globalAlpha = ui * gp * (0.35 + 0.6 * p); sx.fillStyle = col;
+        rr(sx, x0 - 2, yy - h / 2 - 2, xp - x0 + 4, h + 4, h / 2 + 2); sx.fill(); sx.restore();
+      }
+    }
+    return;
+  }
+  if (MSTYLE === "band") {
+    // loudness, smoothed over ~50 ms, as a band around the lane's centre line
+    const pts = [];
+    for (let i = Math.ceil(a * hz); i <= Math.floor(b * hz); i++) {
+      // a sustained stem sits near the top of its envelope, so stretch the upper range to keep the swells
+      const tau = i / hz, v = Math.pow(clamp01((envMean(L, tau - 0.025, tau + 0.025) - 0.08) / 0.87), 1.5) * gain(tau);
+      pts.push({ tau, x: xAt(tau, j0), h: v < 0.03 ? 0 : 1.5 + v * (ch / 2 - 1.5) });
+    }
+    const fillBand = (g, sel, style) => {
+      let run = [];
+      const flush = () => {
+        if (run.length > 1) {
+          g.beginPath(); g.moveTo(run[0].x, cy);
+          for (const p of run) g.lineTo(p.x, cy - p.h);
+          for (let i = run.length - 1; i >= 0; i--) g.lineTo(run[i].x, cy + run[i].h);
+          g.closePath(); g.fillStyle = style; g.fill();
+        }
+        run = [];
+      };
+      for (const p of pts) { if (p.h > 0 && sel(p)) run.push(p); else flush(); }
+      flush();
+    };
+    fillBand(ctx, p => p.tau > t, rgba(col, 0.22));
+    const grad = ctx.createLinearGradient(0, cy - ch / 2, 0, cy + ch / 2);
+    grad.addColorStop(0, rgba(col, 0.55)); grad.addColorStop(0.5, col); grad.addColorStop(1, rgba(col, 0.55));
+    fillBand(ctx, p => p.tau <= t, grad);
+    sx.save(); sx.globalAlpha = ui * 0.4; fillBand(sx, p => p.tau <= t, col); sx.restore();
+    return;
+  }
+  // "line": upcoming part as a thin faint line, played part thicker with loudness, a pen tip at the playhead
+  let prev = null;
+  const faint = new Path2D();
+  for (let i = Math.ceil(a * hz); i <= Math.floor(b * hz) && i < M.m.length; i++) {
+    const tau = i / hz, mv = M.m[i] / 10, g = gain(tau);
+    if (!mv || g <= 0) { prev = null; continue; }
+    const p = { x: xAt(tau, j0), y: yOf(M, mv, y, H), g, tau };
+    if (prev) {
+      if (tau > t) { faint.moveTo(prev.x, prev.y); faint.lineTo(p.x, p.y); }
+      else {
+        const w = 2.2 + 4.5 * loud(tau);
+        ctx.strokeStyle = rgba(col, g); ctx.lineWidth = w; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+        sx.save(); sx.globalAlpha = ui * 0.4 * g; sx.strokeStyle = col; sx.lineWidth = w + 2; sx.lineCap = "round";
+        sx.beginPath(); sx.moveTo(prev.x, prev.y); sx.lineTo(p.x, p.y); sx.stroke(); sx.restore();
+      }
+    }
+    prev = p;
+  }
+  ctx.strokeStyle = rgba(col, 0.42); ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.stroke(faint);
+  const mv = melAt(M, t), g = gain(t);
+  if (mv && g > 0 && t >= a && t < b) {
+    const x = xAt(t, j0), yy = yOf(M, mv, y, H), r = 3.5 + 3 * loud(t);
+    ctx.fillStyle = rgba(IVORY, g); ctx.beginPath(); ctx.arc(x, yy, r, 0, Math.PI * 2); ctx.fill();
+    sx.save(); sx.globalAlpha = ui * 0.8 * g; sx.fillStyle = col; sx.beginPath(); sx.arc(x, yy, r + 5, 0, Math.PI * 2); sx.fill(); sx.restore();
+  }
+}
+function stepLane(L, t, y, cy, col, ui, j0, H) {
+  if (MSTYLE && MELODIC[L.id] && ST.melody && ST.melody[L.id]) return melLane(L, t, y, cy, col, ui, j0, H);
+  const ch = H - 22, k = 0.4 + 0.6 * lit(L, t);         // empty slots are fainter until the lane enters
+  for (let c = 0; c < 16; c++) {
+    const x = gridX(c);
+    ctx.fillStyle = `rgba(255,225,250,${(c % 4 === 0 ? 0.11 : 0.05) * k})`;
+    rr(ctx, x, cy - ch / 2, GRID.cw, ch, 5); ctx.fill();
+  }
+  for (let c = 0; c < 16; c++) {
+    const j = j0 + c; if (j < 0 || j >= ST.t.length) continue;
+    const sv = stepVal(L, j);
+    const joinNext = sv.kind === "sus" && c < 15 && c % 4 !== 3 && stepVal(L, j + 1).v > 0;
+    drawCell(L, sv, gridX(c), GRID.cw, cy, ch, col, t, ui, joinNext);
+  }
+}
+
+// D "train": the board never resets. Everything (ticks, cells, beat numbers, pitch lines) rides one rail that
+// runs right to left at a constant speed past a fixed playhead. A cell's left edge is the moment it sounds.
+const TR = { cw: 31, gap: 6 }, TRP = TR.cw + TR.gap;              // px per 16th
+function stepPosX(t) {                                            // stepPos without the clamp: the rail keeps moving
+  const a = ST.t, n = a.length;
+  if (t <= a[0]) return (t - a[0]) / (a[1] - a[0]);
+  if (t >= a[n - 1]) return n - 1 + (t - a[n - 1]) / (a[n - 1] - a[n - 2]);
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m; else hi = m; }
+  return lo + (t - a[lo]) / (a[hi] - a[lo]);
+}
+function stepTime(sp) {                                           // inverse of stepPosX
+  const a = ST.t, n = a.length;
+  if (sp <= 0) return a[0] + sp * (a[1] - a[0]);
+  if (sp >= n - 1) return a[n - 1] + (sp - (n - 1)) * (a[n - 1] - a[n - 2]);
+  const i = Math.floor(sp); return a[i] + (sp - i) * (a[i + 1] - a[i]);
+}
+const trainX = j => PLAY_X + j * TRP - TR_U;                      // left edge of cell j
+const trainXT = tau => PLAY_X + stepPosX(tau) * TRP - TR_U;       // a moment in time (pitch lines)
+const edgeA = x => clamp01((x - X0 - 12) / 46) * clamp01((X1 + 4 - x) / 46);
+const mod = (a, n) => ((a % n) + n) % n;
+function toRGB(c) {                              // "#RRGGBB" or "rgb(r,g,b)"
+  if (c[0] === "#") { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  return c.match(/[\d.]+/g).slice(0, 3).map(Number);
+}
+function hexMix(a, b, k) {
+  const x = toRGB(a), y = toRGB(b); k = clamp01(k);
+  return `rgb(${Math.round(lerp(x[0], y[0], k))},${Math.round(lerp(x[1], y[1], k))},${Math.round(lerp(x[2], y[2], k))})`;
+}
+function trainBoard(t) {
+  const sp = stepPosX(t); TR_U = sp * TRP;
+  return { sp, j1: Math.floor(sp - (PLAY_X - X0) / TRP) - 2, j2: Math.ceil(sp + (X1 - PLAY_X) / TRP) + 1 };
+}
+function beatNumbers(B, ui, top) {
+  ctx.font = `600 25px ${LATIN}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const curQ = Math.floor(B.sp / 4), inBeat = B.sp / 4 - curQ;
+  for (let q = Math.floor(B.j1 / 4); q <= Math.floor(B.j2 / 4); q++) {
+    const cx = trainX(4 * q) + TR.cw / 2, e = edgeA(cx); if (e <= 0) continue;
+    const n = mod(q, 4) + 1, now = q === curQ;
+    const k = now ? Math.exp(-inBeat / 0.22) : 0;                 // a short lift as the beat lands
+    shadowText(ctx, String(n), cx, top - 13 - 3 * k, now ? rgba(IVORY, e) : rgba(MUTED, (n === 1 ? 0.78 : 0.5) * e), 8);
+    if (now) { sx.save(); sx.globalAlpha = ui * (0.25 + 0.5 * k) * e; sx.font = ctx.font; sx.textAlign = "center"; sx.fillStyle = IVORY; sx.fillText(String(n), cx, top - 13 - 3 * k); sx.restore(); }
+  }
+  ctx.textAlign = "left";
+}
+// the rail: a hairline with a tick before every 16th (taller on the beat, tallest on the bar)
+function trainRail(B, cy, k, melodic) {
+  const gr = ctx.createLinearGradient(X0, 0, X1, 0), a = 0.085 * k;
+  gr.addColorStop(0, "rgba(255,228,250,0)"); gr.addColorStop(0.08, `rgba(255,228,250,${a})`);
+  gr.addColorStop(0.92, `rgba(255,228,250,${a})`); gr.addColorStop(1, "rgba(255,228,250,0)");
+  ctx.fillStyle = gr; ctx.fillRect(X0, cy - 0.5, LW, 1);
+  for (let j = B.j1; j <= B.j2; j++) {
+    const beat = mod(j, 4) === 0, bar = mod(j, 16) === 0;
+    if (melodic && !beat) continue;
+    const x = trainX(j) - TR.gap / 2, e = edgeA(x); if (e <= 0) continue;
+    const h = bar ? 26 : beat ? 15 : 6;
+    ctx.fillStyle = `rgba(255,228,250,${(bar ? 0.42 : beat ? 0.30 : 0.17) * k * e})`;
+    ctx.fillRect(x - 1, cy - h / 2, 2, h);
+  }
+}
+function trainCell(L, sv, x, cy, ch, col, t, ui, e, joinNext) {
+  const w = TR.cw;
+  if (sv.v2 > 0) {                                                // other percussion: a small dot
+    const played = t >= sv.ht2, k = 1 + 0.5 * pop(t - sv.ht2);
+    ctx.fillStyle = rgba(IVORY, (played ? 0.78 : 0.24) * e);
+    ctx.beginPath(); ctx.arc(x + w / 2, cy, (2.5 + 3.5 * sv.v2) * k, 0, Math.PI * 2); ctx.fill();
+  }
+  if (sv.v <= 0) return;
+  const hit = sv.kind === "hit", played = t >= sv.ht;
+  const strong = hit ? clamp01((sv.v - 0.10) / 0.30) : 1;             // a ghost note stays small and quiet
+  const h = (hit ? 0.16 + 0.84 * Math.pow(Math.min(1, sv.v), 0.7) : lerp(0.3, 1, sv.v)) * ch;   // height follows loudness
+  const p = hit ? pop(t - sv.ht) * strong : 0, k = 1 + 0.30 * p;
+  const ww = joinNext ? w + TR.gap + 0.5 : w, hh = h * k;
+  const x0 = x - (k - 1) * w / 2, y0 = cy - hh / 2, wd = ww + (k - 1) * w, r = sv.kind === "sus" ? 3 : 6;
+  if (!played) {                                                  // still to come: a ghost
+    ctx.fillStyle = rgba(col, (hit ? 0.13 : 0.20) * e); rr(ctx, x0, y0, wd, hh, r); ctx.fill();
+    if (hit) { ctx.strokeStyle = rgba(col, 0.42 * e); ctx.lineWidth = 1.3; rr(ctx, x0 + 0.65, y0 + 0.65, wd - 1.3, hh - 1.3, r); ctx.stroke(); }
+    return;
+  }
+  const age = clamp01((PLAY_X - x) / (PLAY_X - X0));              // 0 at the playhead, 1 where the cell leaves
+  const a = e * (1 - 0.42 * age) * (0.5 + 0.5 * strong);
+  const gr = ctx.createLinearGradient(0, y0, 0, y0 + hh);
+  gr.addColorStop(0, hexMix(col, "#FFFFFF", 0.16)); gr.addColorStop(1, hexMix(col, "#1A0B33", 0.10));
+  ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = gr; rr(ctx, x0, y0, wd, hh, r); ctx.fill();
+  if (p > 0.02) { ctx.fillStyle = `rgba(255,255,255,${0.55 * p})`; rr(ctx, x0, y0, wd, hh, r); ctx.fill(); }
+  ctx.restore();
+  sx.save(); sx.globalAlpha = ui * a * (0.16 * (1 - age) + 0.55 * p); sx.fillStyle = col;
+  rr(sx, x0 - 3 - 3 * p, y0 - 3 - 3 * p, wd + 6 + 6 * p, hh + 6 + 6 * p, r + 3); sx.fill(); sx.restore();
+}
+function trainLane(L, t, y, cy, col, ui, B, H) {
+  const ch = H - 22, k = 0.45 + 0.55 * lit(L, t);
+  const mel = MSTYLE && MELODIC[L.id] && ST.melody && ST.melody[L.id];
+  trainRail(B, cy, k, !!mel);
+  if (mel) return melTrain(L, t, y, cy, col, ui, B, H);
+  for (let j = Math.max(0, B.j1); j <= Math.min(ST.t.length - 1, B.j2); j++) {
+    const x = trainX(j), e = edgeA(x + TR.cw / 2); if (e <= 0) continue;
+    const sv = stepVal(L, j);
+    const joinNext = sv.kind === "sus" && mod(j, 4) !== 3 && j + 1 < ST.t.length && stepVal(L, j + 1).v > 0;
+    trainCell(L, sv, x, cy, ch, col, t, ui, e, joinNext);
+  }
+}
+// pitch line on the rail: drawn at the playhead, then carried off to the left with everything else
+function melTrain(L, t, y, cy, col, ui, B, H) {
+  const M = ST.melody[L.id], hz = M.hz;
+  const a = stepTime(B.j1), b = stepTime(B.j2 + 1);
+  const gain = tau => lit(L, tau) * outGain(tau);
+  const loud = tau => envMax(L, tau - 0.012, tau + 0.012);
+  const hi = hexMix(col, "#FFFFFF", 0.25);
+  let prev = null;
+  for (let i = Math.max(0, Math.ceil(a * hz)); i <= Math.floor(b * hz) && i < M.m.length; i++) {
+    const tau = i / hz, mv = M.m[i] / 10, g = gain(tau);
+    if (!mv || g <= 0) { prev = null; continue; }
+    const x = trainXT(tau), e = edgeA(x);
+    const p = { x, y: yOf(M, mv, y, H), mv };
+    if (prev && Math.abs(prev.mv - mv) > 2.5) prev = null;
+    if (prev && e > 0) {
+      if (tau > t) {
+        ctx.strokeStyle = rgba(col, 0.40 * e); ctx.lineWidth = 2; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      } else {
+        const age = clamp01((PLAY_X - x) / (PLAY_X - X0)), w = 2.4 + 4.6 * loud(tau);
+        ctx.strokeStyle = age < 0.12 ? hi : col; ctx.globalAlpha = ui * g * e * (1 - 0.4 * age); ctx.lineWidth = w; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.globalAlpha = ui;
+        sx.save(); sx.globalAlpha = ui * 0.42 * g * e * (1 - 0.6 * age); sx.strokeStyle = col; sx.lineWidth = w + 2; sx.lineCap = "round";
+        sx.beginPath(); sx.moveTo(prev.x, prev.y); sx.lineTo(p.x, p.y); sx.stroke(); sx.restore();
+      }
+    }
+    prev = p;
+  }
+  const mv = melAt(M, t), g = gain(t);
+  if (mv && g > 0) {
+    const yy = yOf(M, mv, y, H), r = 3.6 + 3.2 * loud(t);
+    ctx.fillStyle = rgba(IVORY, g); ctx.beginPath(); ctx.arc(PLAY_X, yy, r, 0, Math.PI * 2); ctx.fill();
+    sx.save(); sx.globalAlpha = ui * 0.8 * g; sx.fillStyle = col; sx.beginPath(); sx.arc(PLAY_X, yy, r + 5, 0, Math.PI * 2); sx.fill(); sx.restore();
+  }
+}
+const INTRO = { head: 0.05, lanes: 0.28, step: 0.055, cap: 0.75 };        // seconds: when each part of the UI arrives
+const introA = (t, t0, d) => easeExpo((t - t0) / (d || 0.55));
+function drawLanesTrain(t, cue, ui0) {
+  const top = LANE_TOP, bottom = STACK.bottom - 4, g = outGain(t);
+  const chrome = ui0;                                                     // beat numbers and playhead: there from the first frame
+  ctx.save(); ctx.globalAlpha = chrome;
+  const B = trainBoard(t);
+  beatNumbers(B, chrome, top);
+  const ci = currentIndex(t), newest = cue && cue.layer;
+  const prevNew = ci > 0 ? CUES[ci - 1].layer : null, pN = cue && cue.t > 0 ? clamp01((t - cue.t) / 0.35) : 1;
+  D.layers.forEach((L, i) => {
+    const inA = i === 0 ? 1 : introA(t, INTRO.lanes + INTRO.step * i), ui = ui0 * inA;   // the first lane is there for the first hit
+    if (ui <= 0) return;
+    ctx.save(); ctx.translate(0, 18 * (1 - inA)); ctx.globalAlpha = ui;
+    sx.save(); sx.translate(0, 18 * (1 - inA));
+    const y = STACK.ys[i], H = laneH(i), cy = y + H / 2;
+    const col = COLOR[L.id], on = lit(L, t), since = t - L.on;
+    // a soft wash of the lane's colour as it enters (and on flash_all cues); it does not stay
+    let band = 0;
+    if (on > 0 && L.on > 0) band = 0.24 * Math.exp(-Math.max(0, since) / 0.5);
+    for (const ft of FLASH_T) if (t >= ft && lit(L, ft) > 0 && envMax(L, ft, ft + 0.4) > 0.1) band = Math.max(band, 0.13 * Math.exp(-(t - ft) / 0.5));
+    if (band > 0.004) {
+      const bg = ctx.createLinearGradient(LX - 30, 0, X1 + 20, 0);
+      bg.addColorStop(0, rgba(col, band * g)); bg.addColorStop(0.6, rgba(col, band * 0.35 * g)); bg.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = bg; ctx.fillRect(LX - 30, y + 6, X1 - LX + 50, H - 12);
+    }
+    trainLane(L, t, y, cy, col, ui, B, H);
+    // a light runs down the rail when the lane switches on (sprite layer)
+    const sp = since / 0.9;
+    if (L.on > 0 && sp > 0 && sp < 1) {
+      const xs_ = lerp(X0 - 160, X1 + 160, easeOut(sp));
+      const sg = sx.createLinearGradient(xs_ - 220, 0, xs_, 0);
+      sg.addColorStop(0, rgba(col, 0)); sg.addColorStop(1, rgba(col, 0.34 * (1 - sp)));
+      const sa = Math.max(X0 + 12, xs_ - 220), sb = Math.min(xs_, X1);
+      if (sb > sa) { sx.save(); sx.globalAlpha = ui; sx.fillStyle = sg; sx.fillRect(sa, cy - 1.5, sb - sa, 3); sx.restore(); }
+    }
+    // level dot, a ring that opens once on entry, and the name
+    const level = on > 0 ? envMax(L, t - 0.03, t + 0.01) * g : 0, rad = 5 + 4 * level;
+    if (on > 0) { sx.save(); sx.globalAlpha = ui; sx.fillStyle = col; sx.beginPath(); sx.arc(LX + 7, cy, rad, 0, Math.PI * 2); sx.fill(); sx.restore(); }
+    ctx.fillStyle = on > 0 ? rgba(col, g) : DIM;
+    ctx.beginPath(); ctx.arc(LX + 7, cy, on > 0 ? rad : 4, 0, Math.PI * 2); ctx.fill();
+    if (L.on > 0 && since > 0 && since < 0.7) {
+      const q = easeOut(since / 0.7);
+      ctx.strokeStyle = rgba(col, 0.8 * (1 - q)); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(LX + 7, cy, 7 + 22 * q, 0, Math.PI * 2); ctx.stroke();
+    }
+    const act = L.on > 0 ? easeOut(since / 0.35) : 1;                      // name comes alive as the lane enters
+    let colr = DIM;
+    if (on > 0 || since > 0) {
+      const live = L.id === newest ? hexMix(IVORY, col, pN) : L.id === prevNew ? hexMix(col, IVORY, pN) : IVORY;
+      colr = hexMix(DIM, live, act);
+    }
+    ctx.font = `600 27px ${LATIN}`; ctx.textBaseline = "middle";
+    ctx.globalAlpha = ui * (on > 0 || since > 0 ? 0.15 + 0.85 * g : 1);
+    ctx.fillStyle = colr; ctx.fillText(C.lanes[L.id], LX + 26, cy + 1);
+    ctx.restore(); sx.restore();
+  });
+  const ui = chrome; ctx.globalAlpha = ui;
+  // playhead: a fine line that fades at both ends, a small marker on top
+  const pg = ctx.createLinearGradient(0, top, 0, bottom);
+  pg.addColorStop(0, "rgba(255,244,252,0.55)"); pg.addColorStop(0.06, "rgba(255,244,252,0.96)");
+  pg.addColorStop(0.9, "rgba(255,244,252,0.96)"); pg.addColorStop(1, "rgba(255,244,252,0)");
+  ctx.fillStyle = pg; fillV(ctx, PLAY_X - 1, 2, top + 2, bottom - 2);
+  ctx.fillStyle = "rgba(255,244,252,0.96)";
+  ctx.beginPath(); ctx.moveTo(PLAY_X - 6, top - 5); ctx.lineTo(PLAY_X + 6, top - 5); ctx.lineTo(PLAY_X, top + 3); ctx.closePath(); ctx.fill();
+  sx.save(); sx.globalAlpha = ui * 0.32; sx.fillStyle = "#FFE6F6"; fillV(sx, PLAY_X - 1, 2, top + 2, bottom - 10); sx.restore();
+  ctx.restore();
+}
+
+// B "roll" / C "marks": scrolling, with a numbered beat ruler
+function drawRuler(t, ui, top) {
+  const a0 = t - (PLAY_X - X0) / PPS, b0 = t + (X1 - PLAY_X) / PPS;
+  ctx.font = `600 24px ${LATIN}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  D.beats.forEach((bt, i) => {
+    if (bt < a0 - 0.05 || bt > b0 + 0.05) return;
+    const x = PLAY_X + (bt - t) * PPS, n = BEATNUM[i];
+    const edge = clamp01(Math.min(x - X0 + 10, X1 + 10 - x) / 30);
+    shadowText(ctx, String(n), x, top - 12, n === 1 ? rgba(IVORY, 0.95 * edge) : rgba(MUTED, 0.9 * edge), 8);
+  });
+  ctx.textAlign = "left";
+}
+function rollLane(L, t, y, cy, col, ui) {
+  const ch = LANE_H - 24, pw = PPS * D.beat / 4;
+  const a0 = t - (PLAY_X - X0) / PPS - D.beat / 4, b0 = t + (X1 - PLAY_X) / PPS;
+  const j1 = Math.max(0, Math.floor(stepPos(a0))), j2 = Math.min(ST.t.length - 1, Math.ceil(stepPos(b0)));
+  ctx.save(); ctx.beginPath(); ctx.rect(X0, y, LW + 2, LANE_H); ctx.clip();
+  for (let j = j1; j <= j2; j++) {
+    const sv = stepVal(L, j);
+    if (sv.v <= 0 && sv.v2 <= 0) continue;
+    const x = PLAY_X + (ST.t[j] - t) * PPS;
+    const joinNext = sv.kind === "sus" && stepVal(L, j + 1).v > 0;
+    drawCell(L, sv, x + 1.5, pw - 3, cy, ch, col, t, ui, joinNext);
+    if (sv.v > 0 && t >= sv.ht) {                       // played blocks glow a little, like the played waveform
+      sx.save(); sx.globalAlpha = ui * 0.25; sx.fillStyle = col;
+      const h = lerp(sv.kind === "hit" ? 0.45 : 0.3, 1, sv.v) * ch;
+      sx.fillRect(x + 1.5, cy - h / 2, joinNext ? pw : pw - 3, h); sx.restore();
+    }
+  }
+  ctx.restore();
+}
+function hitMarks(L, t, y, col, ui) {
+  if (KIND[L.id] !== "hit") return;
+  const a0 = t - (PLAY_X - X0) / PPS, b0 = t + (X1 - PLAY_X) / PPS;
+  const j1 = Math.max(0, Math.floor(stepPos(a0))), j2 = Math.min(ST.t.length - 1, Math.ceil(stepPos(b0)));
+  for (let j = j1; j <= j2; j++) {
+    const sv = stepVal(L, j); if (sv.v <= 0) continue;
+    const x = PLAY_X + (ST.t[j] - t) * PPS; if (x < X0 || x > X1) continue;
+    const played = t >= sv.ht, p = pop(t - sv.ht), r = (3 + 3 * sv.v) * (1 + 0.6 * p);
+    ctx.fillStyle = played ? IVORY : rgba(col, 0.5);
+    ctx.beginPath(); ctx.moveTo(x, y + 5 + r * 1.6); ctx.lineTo(x - r, y + 5); ctx.lineTo(x + r, y + 5); ctx.closePath(); ctx.fill();
+    if (p > 0.02) { sx.save(); sx.globalAlpha = ui * p; sx.fillStyle = IVORY; sx.beginPath(); sx.arc(x, y + 9, r + 4, 0, Math.PI * 2); sx.fill(); sx.restore(); }
+  }
+}
+
+function drawLanes(t, cue, ui) {
+  if (TRAIN) return drawLanesTrain(t, cue, ui);
+  const top = LANE_TOP, bottom = STACK.bottom - 4, g = outGain(t);
+  ctx.save(); ctx.globalAlpha = ui;
+  let board = null;
+  if (STYLE === "steps") board = drawStepBoard(t, ui, top, bottom);
+  else {
+    // beat grid: bars and beats (stronger when the ruler is on)
+    const a0 = t - (PLAY_X - X0) / PPS, b0 = t + (X1 - PLAY_X) / PPS;
+    const bars = new Set(Object.values(D.bars).map(v => v.toFixed(4)));
+    const strong = STYLE === "wave" ? [0.20, 0.07] : [0.26, 0.11];
+    for (const bt of D.beats) {
+      if (bt < a0 || bt > b0) continue;
+      const x = Math.round(PLAY_X + (bt - t) * PPS);
+      ctx.fillStyle = `rgba(255,225,250,${bars.has(bt.toFixed(4)) ? strong[0] : strong[1]})`;
+      ctx.fillRect(x - 1, top + 8, 2, bottom - top - 16);
+    }
+    if (STYLE !== "wave") drawRuler(t, ui, top);
+  }
+  const newest = cue && cue.layer;
+  D.layers.forEach((L, i) => {
+    const y = STACK.ys[i], H = laneH(i), cy = y + H / 2, hh = 25;
+    const col = COLOR[L.id], on = lit(L, t);
+    // newest lane: a band of its colour fading to the right; flash on entry and on flash_all cues
+    let band = 0;
+    if (L.id === newest && on > 0) band = 0.10 + 0.22 * Math.exp(-Math.max(0, t - L.on) / 0.5);
+    for (const ft of FLASH_T) if (t >= ft && lit(L, ft) > 0 && envMax(L, ft, ft + 0.4) > 0.1) band = Math.max(band, 0.3 * Math.exp(-(t - ft) / 0.5));
+    if (band > 0.003) {
+      const bg = ctx.createLinearGradient(LX - 30, 0, X1 + 20, 0);
+      bg.addColorStop(0, rgba(col, band * g)); bg.addColorStop(0.6, rgba(col, band * 0.35 * g)); bg.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = bg; ctx.fillRect(LX - 30, y + 6, X1 - LX + 50, H - 12);
+    }
+    if (STYLE === "steps") stepLane(L, t, y, cy, col, ui, board.j0, H);
+    else if (STYLE === "roll") rollLane(L, t, y, cy, col, ui);
+    else {
+    // waveform samples every 3 px
+    const xs = [], hs = [];
+    for (let x = X0; x <= X1; x += 3) {
+      const a = t + (x - PLAY_X) / PPS, b = a + 3 / PPS;
+      const tau = (a + b) / 2, k = lit(L, tau);
+      const v = (b < 0 || a > D.duration) ? 0 : envMax(L, a, b) * (k > 0 ? outGain(tau) : 1);
+      xs.push(x); hs.push(v < 0.04 ? 0.6 : Math.max(1, v * hh));
+    }
+    const xOn = L.on > 0 ? PLAY_X + (L.on - t) * PPS : -1e9;
+    const region = (x0, x1, fill) => {
+      if (x1 <= x0) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, y, x1 - x0, LANE_H); ctx.clip();
+      wavePath(ctx, xs, hs, cy); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+    };
+    region(X0, Math.min(xOn, PLAY_X), "rgba(150,130,190,0.42)");
+    region(Math.max(X0, xOn), PLAY_X, col);
+    region(Math.max(PLAY_X, xOn), X1 + 2, rgba(col, 0.30));
+    region(PLAY_X, Math.min(xOn, X1 + 2), "rgba(150,130,190,0.22)");
+    // played part also goes into the sprite layer so it glows
+    const x0 = Math.max(X0, xOn);
+    if (PLAY_X > x0) {
+      sx.save(); sx.globalAlpha = ui * 0.4; sx.beginPath(); sx.rect(x0, y, PLAY_X - x0, LANE_H); sx.clip();
+      wavePath(sx, xs, hs, cy); sx.fillStyle = col; sx.fill(); sx.restore();
+    }
+    if (STYLE === "marks") hitMarks(L, t, y, col, ui);
+    }
+    // a light sweep runs across the lane when it switches on (sprite layer)
+    const sp = (t - L.on) / 0.9;
+    if (L.on > 0 && sp > 0 && sp < 1) {
+      const xs_ = lerp(X0 - 160, X1 + 160, easeOut(sp));
+      const sg = sx.createLinearGradient(xs_ - 200, 0, xs_, 0);
+      sg.addColorStop(0, rgba(col, 0)); sg.addColorStop(1, rgba(col, 0.5 * (1 - sp)));
+      sx.save(); sx.globalAlpha = ui; sx.fillStyle = sg; sx.fillRect(xs_ - 200, cy - 2, 200, 4); sx.restore();
+    }
+    // label with a level dot
+    const level = on > 0 ? envMax(L, t - 0.03, t + 0.01) * g : 0;
+    if (on > 0) {
+      sx.save(); sx.globalAlpha = ui; sx.fillStyle = col;
+      sx.beginPath(); sx.arc(LX + 7, cy, 5 + 4 * level, 0, Math.PI * 2); sx.fill(); sx.restore();
+    }
+    ctx.fillStyle = on > 0 ? rgba(col, g) : DIM;
+    ctx.beginPath(); ctx.arc(LX + 7, cy, 5 + 4 * level, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `600 27px ${LATIN}`; ctx.textBaseline = "middle";
+    ctx.fillStyle = on > 0 ? (L.id === newest ? rgba(col, g) : rgba(IVORY, 0.9 * g + 0.1)) : DIM;
+    ctx.fillText(C.lanes[L.id], LX + 26, cy + 1);
+  });
+  // playhead (the step board's sweeps across the fixed bar)
+  const px = board ? gridX(board.s) - GRID.gap / 2 : PLAY_X;
+  ctx.fillStyle = "rgba(255,244,252,0.95)"; fillV(ctx, px - 1, 2, top + 4, bottom - 4);
+  sx.save(); sx.globalAlpha = ui * 0.35; sx.fillStyle = "#FFE6F6"; fillV(sx, px - 1, 2, top + 4, bottom - 4); sx.restore();
+  ctx.restore();
+}
+
+// ---------- captions ----------
+function layout(cue) {
+  if (cue._lay) return cue._lay;
+  const items = []; let y = CAP_TOP;
+  if (cue.card) {
+    ctx.font = `800 50px ${FONT}`; y += 50; items.push({ text: cue.card[0], font: ctx.font, color: GOLD, y, label: true });
+    y += 20; ctx.font = `500 38px ${FONT}`;
+    for (const line of cue.card.slice(1)) for (const w of wrapEven(line, X1 - LX)) { y += 54; items.push({ text: w, font: `500 38px ${FONT}`, color: IVORY, y }); }
+  } else {
+    if (cue.label) { ctx.font = `700 70px ${LATIN}`; y += 64; items.push({ text: cue.label, font: ctx.font, color: COLOR[cue.layer] || IVORY, y, label: true, glow: !!COLOR[cue.layer] }); y += 20; }
+    ctx.font = `500 42px ${FONT}`;
+    for (const w of wrapEven(cue.text, X1 - LX)) { y += 60; items.push({ text: w, font: `500 42px ${FONT}`, color: cue.label ? IVORY : MUTED, y }); }
+  }
+  return (cue._lay = { items });
+}
+function drawBlock(cue, alpha, local, dy) {
+  layout(cue).items.forEach((it, j) => {
+    ctx.save(); ctx.font = it.font; ctx.textBaseline = "alphabetic";
+    if (it.label) {
+      const p = easeOut(local / 0.45);
+      ctx.globalAlpha = alpha * p;
+      const x = LX - 30 * (1 - p);
+      shadowText(ctx, it.text, x, it.y + dy, it.color, 10);
+      if (it.glow) { sx.save(); sx.globalAlpha = alpha * p * 0.22; sx.font = it.font; sx.textBaseline = "alphabetic"; sx.fillStyle = it.color; sx.fillText(it.text, x, it.y + dy); sx.restore(); }
+      ctx.fillStyle = it.color; ctx.fillRect(LX, it.y + dy + 16, 64 * easeOut((local - 0.12) / 0.5), 4);
+    } else {
+      const p = easeOut((local - 0.14 - 0.07 * j) / 0.38);
+      ctx.globalAlpha = alpha * p;
+      shadowText(ctx, it.text, LX, it.y + dy + 14 * (1 - p), it.color, 8);
+    }
+    ctx.restore();
+  });
+}
+function drawCaption(t, ui) {
+  const i = currentIndex(t); if (i < 0) return;
+  const cur = CUES[i], prev = i > 0 ? CUES[i - 1] : null, dt = t - cur.t;
+  if (prev && cur.t > 0 && dt < 0.16) drawBlock(prev, ui * (1 - dt / 0.16), 99, -12 * dt / 0.16);
+  drawBlock(cur, ui, cur.t === 0 ? 99 : dt - 0.1, 0);
+}
+
+// ---------- inline captions: a caption opens under its lane like a drawer, the lanes below slide down ----------
+// Pure function of t: at each cue the previous caption closes while the new one opens (TR seconds). When both
+// sit under the same lane (Break after Vocal, the card after Sax) the drawer resizes and the text crossfades.
+const CAP_TR = 0.5;
+const CAPF = { text: 38, lh: 52, padB: 26 };
+const KEY_RE = /第?\s?\d+(?:、\d+)*\s?拍|十六分音符|后?半小节|一小节|\d+\s?轨|弱起|Jupiter Winter/g;
+function runs(text, base, key) {                 // split a line into plain and highlighted runs
+  if (C.highlight === false || !key) return [{ text, color: base }];
+  const out = []; let i = 0;
+  for (const m of text.matchAll(KEY_RE)) {
+    if (m.index > i) out.push({ text: text.slice(i, m.index), color: base });
+    out.push({ text: m[0], color: key }); i = m.index + m[0].length;
+  }
+  if (i < text.length) out.push({ text: text.slice(i), color: base });
+  return out;
+}
+function capLayout(cue) {
+  if (cue._cap) return cue._cap;
+  const items = [], maxW = X1 - CAP_X; let y = 0;
+  const key = COLOR[cue.layer] ? hexMix(COLOR[cue.layer], "#FFFFFF", 0.22) : "#FFE39A";
+  if (cue.card) {
+    y += 54; items.push({ runs: [{ text: cue.card[0], color: GOLD }], font: `800 44px ${FONT}`, y, lh: 58, title: true });
+    y += 10; ctx.font = `500 36px ${FONT}`;
+    for (const line of cue.card.slice(1)) for (const w of wrapEven(line, maxW)) { y += 50; items.push({ runs: [{ text: w, color: IVORY }], font: ctx.font, y, lh: 50 }); }
+  } else {
+    if (!COLOR[cue.layer] && cue.label) { y += 36; items.push({ runs: [{ text: cue.label, color: GOLD }], font: `700 30px ${LATIN}`, y, lh: 40, title: true }); }
+    ctx.font = `500 ${CAPF.text}px ${FONT}`;
+    for (const w of wrapEven(cue.text, maxW)) { y += CAPF.lh; items.push({ runs: runs(w, IVORY, key), font: ctx.font, y, lh: CAPF.lh }); }
+  }
+  return (cue._cap = { items, h: y + CAPF.padB });
+}
+function stackAt(t) {
+  const n = D.layers.length, gaps = [], i = INLINE ? currentIndex(t) : -1;
+  if (i >= 0) {
+    const cur = CUES[i], prev = i > 0 ? CUES[i - 1] : null;
+    const u = cur.t <= 0 || !prev ? 1 : easeInOut((t - cur.t) / CAP_TR);
+    const hc = capLayout(cur).h;
+    if (u >= 1) gaps.push({ a: cur.anchor, h: hc, cur });
+    else if (prev.anchor === cur.anchor) gaps.push({ a: cur.anchor, h: lerp(capLayout(prev).h, hc, u), cur, prev });
+    else { gaps.push({ a: prev.anchor, h: capLayout(prev).h * (1 - u), prev }); gaps.push({ a: cur.anchor, h: hc * u, cur }); }
+  }
+  const ys = []; let y = LANE_TOP;
+  for (let k = 0; k < n; k++) { ys.push(y); y += laneH(k); for (const g of gaps) if (g.a === k) { g.y = y; y += g.h; } }
+  return { ys, gaps, bottom: y };
+}
+// vertical rule from y0 to y1 that leaves the open caption gaps clear
+function fillV(g, x, w, y0, y1) {
+  let a = y0;
+  for (const q of (STACK ? STACK.gaps : [])) {
+    if (q.h < 1) continue;
+    const b0 = q.y + 4, b1 = q.y + q.h - 4;
+    if (b0 > a) g.fillRect(x, a, w, Math.min(b0, y1) - a);
+    a = Math.max(a, b1);
+  }
+  if (y1 > a) g.fillRect(x, a, w, y1 - a);
+}
+const easeExpo = x => { x = clamp01(x); return x >= 1 ? 1 : 1 - Math.pow(2, -9 * x); };
+function drawCapBlock(cue, gy, alpha, local, delay, leaving) {
+  capLayout(cue).items.forEach((it, j) => {
+    const p = easeExpo((local - (delay == null ? 0.12 : delay) - 0.085 * j) / 0.6);
+    if (p <= 0) return;
+    ctx.save(); ctx.font = it.font; ctx.textBaseline = "alphabetic";
+    const y = gy + it.y;
+    // each line is cut off at its own baseline box and rises into it
+    ctx.beginPath(); ctx.rect(0, y - it.lh + 10, W, it.lh + 4); ctx.clip();
+    ctx.globalAlpha = alpha * clamp01(p * 1.5);
+    let x = CAP_X; const yy = y + (1 - p) * it.lh * 0.85 - (leaving || 0) * 10;
+    for (const r of it.runs) { shadowText(ctx, r.text, x, yy, r.color, 8); x += ctx.measureText(r.text).width; }
+    ctx.restore();
+    if (it.title) { ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = it.runs[0].color; ctx.fillRect(CAP_X, y + 14, 56 * easeExpo((local - 0.3) / 0.6), 3); ctx.restore(); }
+  });
+}
+function drawInlineCaptions(t, ui) {
+  for (const q of STACK.gaps) {
+    if (q.h < 1) continue;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, q.y, W, q.h); ctx.clip();
+    // the old text is gone in 0.15 s; when it shares the drawer with the new one, the new lines wait for it
+    if (q.prev) { const t0 = CUES[currentIndex(t)].t, lv = clamp01((t - t0) / 0.18); drawCapBlock(q.prev, q.y, ui * (1 - lv), 99, 0, lv); }
+    if (q.cur) drawCapBlock(q.cur, q.y, ui, q.cur.t <= 0 ? t - INTRO.cap : t - q.cur.t, q.cur.t <= 0 ? 0 : q.prev ? 0.22 : 0.14);
+    ctx.restore();
+    // a thin line from the lane's dot down the open caption ties the text to its lane
+    const L = D.layers[q.a], col = q.cur && COLOR[q.cur.layer] ? COLOR[L.id] : GOLD, k = q.cur ? 1 : 0;
+    const top = STACK.ys[q.a] + laneH(q.a) / 2 + 12, bot = q.y + q.h - CAPF.padB + 6;
+    if (k && bot > top + 4) {
+      const gl = easeExpo((t - (q.cur.t <= 0 ? INTRO.cap - 0.1 : q.cur.t + 0.05)) / 0.7);
+      ctx.save(); ctx.globalAlpha = ui * 0.6; ctx.fillStyle = col; ctx.fillRect(LX + 6, top, 2, (bot - top) * gl); ctx.restore();
+    }
+  }
+}
+
+// ---------- outro: name and logo (template until the site has a real one) ----------
+function drawOutro(t) {
+  const o = C.outro, dt = t - OUT;
+  const cx = W / 2, cy = 900, r = 120;
+  if (LOGO) {
+    const p = easeBack(dt / 0.6), s = 2 * r * lerp(0.6, 1, p);
+    ctx.save(); ctx.globalAlpha = clamp01(dt / 0.25); ctx.drawImage(LOGO, cx - s / 2, cy - s / 2, s, s); ctx.restore();
+  } else {
+    // placeholder mark: a ring that draws itself, a cut sun inside, a waveform across
+    const ring = easeInOut(dt / 0.7);
+    for (const g of [sx, ctx]) {
+      g.save(); g.lineCap = "round";
+      const grad = g.createLinearGradient(cx, cy - r, cx, cy + r);
+      grad.addColorStop(0, "#FFE38A"); grad.addColorStop(1, "#FF3F8E");
+      if (g === sx) g.globalAlpha = 0.5;
+      g.strokeStyle = grad; g.lineWidth = g === sx ? 8 : 6;
+      g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ring); g.stroke();
+      const fill = easeOut((dt - 0.25) / 0.5);
+      if (fill > 0) {
+        g.save(); g.beginPath(); g.arc(cx, cy, r - 18, 0, Math.PI * 2); g.clip();
+        g.globalAlpha = fill * (g === sx ? 0.3 : 1); g.fillStyle = grad;
+        const top = cy - (r - 18), hgt = 2 * (r - 18);
+        for (let k = 0; k < 6; k++) {
+          const y0 = top + hgt * (k / 6), gap = k < 2 ? 0 : (k - 1) * 4;
+          g.fillRect(cx - r, y0 + gap, 2 * r, hgt / 6 - gap);
+        }
+        g.restore();
+      }
+      const wv = easeInOut((dt - 0.4) / 0.6);
+      if (wv > 0) {
+        g.globalAlpha = g === sx ? 0.35 : 1;
+        g.strokeStyle = "#FFFFFF"; g.lineWidth = g === sx ? 6 : 5; g.beginPath();
+        const xa = cx - r - 70, xb = lerp(xa, cx + r + 70, wv);
+        for (let x = xa; x <= xb; x += 4) {
+          const u = (x - xa) / (2 * r + 140), env = Math.sin(Math.PI * u);
+          const y = cy + Math.sin(u * 26) * 34 * env * env;
+          x === xa ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+  // the name, character by character
+  ctx.save(); ctx.textBaseline = "alphabetic"; ctx.font = `800 88px ${FONT}`; ctx.letterSpacing = "14px";
+  const name = o.name || "网站名", total = ctx.measureText(name).width;
+  let x = cx - total / 2 + 7;
+  [...name].forEach((ch, i) => {
+    const p = easeOut((dt - 0.5 - 0.07 * i) / 0.4), w = ctx.measureText(ch).width;
+    if (p > 0) {
+      ctx.globalAlpha = p; shadowText(ctx, ch, x, 1140 + 26 * (1 - p), IVORY, 14);
+      sx.save(); sx.globalAlpha = p * 0.25; sx.font = ctx.font; sx.letterSpacing = "14px"; sx.textBaseline = "alphabetic";
+      sx.fillStyle = "#FF8AC8"; sx.fillText(ch, x, 1140 + 26 * (1 - p)); sx.restore();
+    }
+    x += w;
+  });
+  ctx.letterSpacing = "0px";
+  if (o.tagline) {
+    const p = easeOut((dt - 1.0) / 0.45);
+    ctx.globalAlpha = p; ctx.font = `500 34px ${FONT}`; ctx.textAlign = "center";
+    shadowText(ctx, o.tagline, cx, 1210 + 12 * (1 - p), MUTED, 8);
+  }
+  ctx.restore();
+}
+
+window.renderAt = function (t) {
+  const s = sceneState(t);
+  sx.clearRect(0, 0, W, H);
+  ctx.clearRect(0, 0, W, H);
+  const ui = OUT != null ? 1 - easeInOut((t - OUT) / 0.45) : 1;
+  // sprite layer (car, glows) and the crisp UI layer are drawn first; the GL pass needs the sprite layer
+  const tone = C.bg_tone || 0;                                   // 0 = scene as is; 1 = darkest, least saturated
+  const i = currentIndex(t), cue = i >= 0 ? CUES[i] : null;
+  STACK = stackAt(t);
+  if (ui > 0) { drawLanes(t, cue, ui); if (INLINE) drawInlineCaptions(t, ui); else drawCaption(t, ui); drawHeader(t, s, ui); }
+  // the scrim follows the stack when captions open inline
+  const scr = INLINE ? [SCRIM[0], LANE_TOP - 66, SCRIM[2], STACK.bottom + 40] : SCRIM;
+  if (OUT != null && t >= OUT) drawOutro(t);
+  const frame = G.render({
+    t, camZ: s.beat, camZ1: beatAt(t + 1 / 60), camX: Math.sin(t * 0.9) * 0.012, kick: s.kick, energy: s.energy,
+    car: { x: Math.sin(t * 0.9) * 0.05 + Math.sin(t * 0.37 + 1) * 0.10, z: 13.7, tl: (0.85 + 0.35 * s.kick) * s.fade },
+    dim: OUT != null ? lerp(1, 0.5, easeInOut((t - OUT) / 0.6)) : 1,
+    hz: HZ, f: FOC, sunY: SUN.y, sunR: SUN.r,
+    // the scrim moves from the lanes to the outro's name block
+    scrim: ui > 0.5 ? scr : [150, 730, 930, 1250], scrimA: (ui > 0.5 ? 0.92 * (2 * ui - 1) : 0.6 * (1 - 2 * ui)) * (C.scrim_a == null ? 1 : C.scrim_a) * (0.25 + 0.75 * introA(t, 0.1, 0.8)), scrimF: C.scrim_f || 80, sprite: spr,
+    bgK: 1 - 0.7 * tone, bgSat: 1 - 0.6 * tone, bloomK: 1 - 0.5 * tone,
+    band: C.scrim_band ? 1 : 0, blurK: C.scrim_blur == null ? 1 : C.scrim_blur,
+    dashCut: Math.abs(2 * ui - 1),                             // road dashes would cut through lanes, captions and the outro name
+
+  });
+  out.drawImage(frame, 0, 0);
+  out.drawImage(uiC, 0, 0);
+  const endA = clamp01((t - (D.duration - 0.2)) / 0.2);      // fade to black over the last 0.2 s
+  if (endA > 0) { out.fillStyle = `rgba(0,0,0,${endA})`; out.fillRect(0, 0, W, H); }
+};
+</script></body></html>

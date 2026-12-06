@@ -1,0 +1,144 @@
+/* 三套方案共用的结构。颜色、字体、质感都在 skin-*.css 里。 */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 15px/1.65 var(--font-body);
+}
+h1, h2, h3, p, ol, fieldset { margin: 0; padding: 0; border: 0; }
+ol { list-style: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, .drop:focus-within, .switch label:focus-within { outline: 3px solid var(--focus, currentColor); outline-offset: 3px; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* 各轨的颜色：由每套方案定义 --s-* */
+[data-stem="drums"] { --c: var(--s-drums); }
+[data-stem="bass"] { --c: var(--s-bass); }
+[data-stem="other"] { --c: var(--s-other); }
+[data-stem="vocals"] { --c: var(--s-vocals); }
+
+/* 方案切换：临时的对比开关，三套方案下长得一样 */
+.switch {
+  position: fixed; inset-block-start: 12px; inset-inline-end: 12px; z-index: 20;
+  display: flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 999px; background: #111214; color: #f2f2ee;
+  font: 500 13px/1 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  box-shadow: 0 2px 14px rgb(0 0 0 / .28);
+}
+.switch.variant { inset-block-start: 58px; }
+:root:not([data-skin="c"]) .switch.variant { display: none; }
+.switch legend { float: inline-start; padding: 0 8px 0 10px; color: #a9aaa4; }
+.switch label { border-radius: 999px; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; pointer-events: none; }
+.switch span { display: block; padding: 8px 12px; border-radius: 999px; white-space: nowrap; }
+.switch input:checked + span { background: #f2f2ee; color: #111214; }
+
+.page { margin: 0 auto; padding: 72px clamp(16px, 3vw, 56px) 80px; }
+.lede { max-inline-size: 34em; }
+
+.stage { position: relative; inline-size: 100%; block-size: clamp(340px, 72vh, 900px); overflow: hidden; }
+.stage canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; display: block; }
+.stage-wrap { position: relative; }
+
+#player-ui:not(:empty) { margin-block-start: 14px; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+.drop { display: block; flex: 1 1 320px; cursor: pointer; }
+.drop strong { display: block; }
+#split-slot { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+#split-slot:empty { display: none; }
+#split-slot .error, #split-slot .soon { align-self: center; margin: 0; }
+
+/* 页脚链接（网页版的“模型与开源许可”）：跟着页脚的颜色，不用浏览器默认的蓝色 */
+.notes a { color: inherit; text-underline-offset: 3px; }
+.notes a:hover { text-decoration-thickness: 2px; }
+
+#results { display: grid; gap: var(--sheet-gap, 56px); margin-block-start: var(--sheet-gap, 56px); }
+#results:empty { display: none; }
+@media (min-width: 1100px) {
+  .body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: clamp(40px, 6vw, 120px); align-items: start; }
+}
+.slug { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.title { overflow-wrap: anywhere; }
+.meta { white-space: nowrap; }
+
+.status { display: grid; gap: 8px; margin-block: 14px; }
+progress {
+  appearance: none; border: 0 solid; overflow: clip; display: block;
+  inline-size: 100%; block-size: 6px;
+  background: var(--prog-track);
+  container-type: inline-size;
+  --progress-bar-indeterminate-size: 30%;
+  --progress-bar-indeterminate-animation-duration: 1.4s;
+  @media (prefers-reduced-motion: reduce) { --progress-bar-indeterminate-animation-duration: 10s; }
+}
+progress:indeterminate {
+  --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear;
+}
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: var(--prog-fill); animation: var(--progress-bar-animation, revert-rule); }
+progress::-moz-progress-bar { background: var(--prog-fill); animation: var(--progress-bar-animation, revert-rule); }
+@keyframes progress-bar-indeterminate {
+  from, to { inline-size: var(--progress-bar-indeterminate-size); margin-right: auto; }
+  from { translate: -100%; }
+  to { translate: 100cqi; }
+}
+
+.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.spec .value { font-variant-numeric: tabular-nums; }
+.block h3 small { font-weight: 400; margin-inline-start: 10px; }
+.strip { display: flex; }
+.strip i { flex: 0 1 0; min-inline-size: 2px; }
+.rows { display: grid; }
+.row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 54px; gap: 12px; align-items: center; }
+.row .name { overflow-wrap: anywhere; }
+.row .name em { font-style: normal; margin-inline-start: 8px; }
+.row .track { position: relative; display: block; }
+.row .fill { display: block; block-size: 100%; inline-size: calc(var(--v) * 100%); }
+.row .pct { text-align: end; font-variant-numeric: tabular-nums; }
+
+.split-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.transport { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.modes { display: inline-flex; }
+.caption { display: flex; align-items: baseline; gap: .5em; flex-wrap: wrap; min-block-size: 1.4em; }
+.passes { display: flex; }
+.pass { position: relative; flex: 1 1 0; min-inline-size: 0; display: flex; align-items: center; gap: 8px; }
+.pass .dots { display: inline-flex; gap: 3px; flex: none; }
+.pass .dots i { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--c); }
+.pass .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; gap: 8px; }
+.chip { --level: 0; display: flex; align-items: stretch; min-inline-size: 0; }
+.chip-toggle { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: start; background: none; border: 0; padding: 0; }
+.chip-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
+.solo, .expand { flex: none; }
+/* 一轨展开后的细分层：占一整行，颜色跟所属的那一轨 */
+.kids { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.kids[hidden] { display: none; }
+.kid[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.seek { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+.overview { grid-column: 1 / -1; display: block; inline-size: 100%; block-size: 56px; cursor: pointer; touch-action: none; }
+.seek input { inline-size: 100%; margin: 0; accent-color: var(--accent); }
+.time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 分轨前的原曲播放：播放键、进度条、时间排成一行 */
+#player-ui .mix .transport { flex-wrap: nowrap; margin: 0; }
+#player-ui .mix .seek { flex: 1 1 auto; min-inline-size: 0; margin: 0; }
+
+@media (max-width: 620px) {
+  .page { padding: 64px 16px 56px; }
+  .stage { block-size: auto; aspect-ratio: var(--stage-ratio, 4 / 5); }
+  .specs { grid-template-columns: 1fr 1fr; }
+  .row { grid-template-columns: minmax(96px, 40%) 1fr 46px; gap: 8px; }
+  .row .name em { display: block; margin-inline-start: 0; }
+  .chips { grid-template-columns: 1fr 1fr; }
+  .pass .lbl { font-size: 12px; }
+  .switch { inset-block: auto 12px; inset-inline: 50% auto; translate: -50% 0; }
+  .switch.variant { inset-block: auto 58px; }
+  .switch legend { display: none; }
+  .switch span { padding: 8px 10px; }
+  .page { padding-block: 28px 96px; }
+}

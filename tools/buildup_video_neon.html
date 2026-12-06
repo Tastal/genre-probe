@@ -1,0 +1,353 @@
+<!doctype html>
+<!-- Neon (synthwave) look for breakdown videos. Same contract as buildup_video.html:
+     init(data, cues, coverUrl) then renderAt(t), a pure function of t. The backdrop is buildup_scene.js;
+     lanes and captions sit on frosted-glass panels over it. -->
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#05021A}canvas{display:block}</style>
+</head><body><canvas id="c" width="1080" height="1920"></canvas>
+<script src="buildup_scene.js"></script>
+<script>
+const W = 1080, H = 1920;
+const ctx = document.getElementById("c").getContext("2d");
+const bg = document.createElement("canvas"); bg.width = W; bg.height = H;
+const bgx = bg.getContext("2d");
+const IVORY = "#F6EEFF", MUTED = "#BBA9DC", DIM = "#5E4E80", GOLD = "#FFD35E";
+const COLOR = { kick: "#FF6B5A", perc: "#FFB07A", bass: "#8C9BFF", pad: "#4FF0D0", vocal: "#FFD35E", sax: "#FF5FB8" };
+const FONT = '"Noto Sans SC", "Microsoft YaHei", sans-serif';
+
+// layout: keep clear of the top 240 px, the bottom ~480 px and the right-hand button column
+const PX0 = 66, PX1 = 914;                        // glass panels
+const X0 = 98, X1 = 882, LW = X1 - X0;           // lane content
+const LANE_TOP = 474, LANE_H = 110;
+const PLAY_X = X0 + Math.round(0.3 * LW);
+const CAP_TOP = 1170;
+const COVER = { x: 98, y: 236, s: 184 };          // docked album cover
+
+let D, C, PPS, BAR_T, FADE0, FADE1, CUES, FLASH_T, IMG = null;
+
+window.init = function (data, cues, coverUrl) {
+  D = data; C = cues;
+  PPS = LW / (8 * D.beat);
+  BAR_T = k => D.bars[String(k)];
+  FADE0 = BAR_T(D.end_bar - 1); FADE1 = BAR_T(D.end_bar);
+  CUES = C.cues.map(c => ({ ...c, t: c.bar <= D.start_bar ? 0 : BAR_T(c.bar) })).sort((a, b) => a.t - b.t);
+  FLASH_T = CUES.filter(c => c.flash_all).map(c => c.t);
+  window.ready = new Promise(res => {
+    if (!coverUrl) return res(1);
+    const im = new Image();
+    im.onload = () => { IMG = im; res(1); };
+    im.onerror = () => res(0);
+    im.src = coverUrl;
+  });
+};
+
+// ---------- helpers ----------
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+function mix(h1, h2, k) {
+  const a = parseInt(h1.slice(1), 16), b = parseInt(h2.slice(1), 16);
+  const ch = s => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k);
+  return "#" + ((1 << 24) + (ch(16) << 16) + (ch(8) << 8) + ch(0)).toString(16).slice(1);
+}
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = x => 1 - Math.pow(1 - clamp01(x), 3);
+const easeInOut = x => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const easeBack = x => { x = clamp01(x); const c = 1.4; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+
+function lit(L, tau) { if (tau < L.on) return 0; return L.fade > 0 ? clamp01((tau - L.on) / L.fade) : 1; }
+function outGain(tau) { return tau <= FADE0 ? 1 : Math.pow(clamp01(1 - (tau - FADE0) / (FADE1 - FADE0)), 2); }
+function envMax(L, a, b) {
+  const hz = D.env_hz, n = L.env.length;
+  const i0 = Math.max(0, Math.floor(a * hz)), i1 = Math.min(n - 1, Math.ceil(b * hz));
+  let m = 0; for (let i = i0; i <= i1; i++) if (L.env[i] > m) m = L.env[i];
+  return i1 < i0 ? 0 : m / 255;
+}
+function envMean(L, a, b) {
+  const hz = D.env_hz, n = L.env.length;
+  const i0 = Math.max(0, Math.floor(a * hz)), i1 = Math.min(n - 1, Math.ceil(b * hz));
+  let s = 0; for (let i = i0; i <= i1; i++) s += L.env[i];
+  return i1 < i0 ? 0 : s / (i1 - i0 + 1) / 255;
+}
+function beatAt(t) {
+  const b = D.beats, n = b.length;
+  if (t <= b[0]) return (t - b[0]) / D.beat;
+  if (t >= b[n - 1]) return n - 1 + (t - b[n - 1]) / D.beat;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (b[m] <= t) lo = m; else hi = m; }
+  return lo + (t - b[lo]) / (b[lo + 1] - b[lo]);
+}
+function sceneState(t) {
+  let e = 0;
+  for (const L of D.layers) { const k = lit(L, t); if (k) e += k * envMean(L, t - 0.6, t); }
+  const K = D.layers[0], hz = D.env_hz;
+  let kick = 0;
+  if (lit(K, t)) for (let i = Math.floor((t - 0.2) * hz); i <= Math.floor(t * hz); i++) {
+    if (i < 0 || i >= K.env.length) continue;
+    kick = Math.max(kick, K.env[i] / 255 * Math.exp(-(t - i / hz) / 0.09));
+  }
+  const g = outGain(t);
+  return { beat: beatAt(t), energy: clamp01(e / 1.8), kick: kick * g, fade: g };
+}
+
+function wrap(text, maxW) {
+  const toks = text.match(/[A-Za-z0-9.&'’\-]+|\s+|./g) || [];
+  const lines = []; let cur = "";
+  for (const tk of toks) {
+    const next = cur + tk;
+    if (ctx.measureText(next).width > maxW && cur.trim() && !/^[，。、：；！？）」』]$/.test(tk)) { lines.push(cur.trim()); cur = tk.trimStart(); }
+    else cur = next;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+function wrapEven(text, maxW) {
+  const parts = text.split(/(?<=[，：；。＋])/).filter(Boolean);
+  const lines = []; let cur = "";
+  for (const p of parts) {
+    if (!cur || ctx.measureText((cur + p).trimEnd()).width <= maxW) { cur += p; continue; }
+    lines.push(cur.trim()); cur = p.trimStart();
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines.flatMap(l => ctx.measureText(l).width <= maxW ? [l] : wrap(l, maxW));
+}
+function fitFont(text, weight, size, maxW) {
+  for (let s = size; s > 20; s -= 2) { ctx.font = `${weight} ${s}px ${FONT}`; if (ctx.measureText(text).width <= maxW) return s; }
+  return 20;
+}
+
+// frosted glass: the backdrop blurred inside a rounded rect, tinted, with a thin rim
+function glass(x, y, w, h, r, tint) {
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.clip();
+  const m = 50;
+  ctx.filter = "blur(22px)";
+  ctx.drawImage(bg, x - m, y - m, w + 2 * m, h + 2 * m, x - m, y - m, w + 2 * m, h + 2 * m);
+  ctx.filter = "none";
+  ctx.fillStyle = `rgba(12,5,30,${tint})`; ctx.fillRect(x, y, w, h);
+  const hl = ctx.createLinearGradient(0, y, 0, y + Math.min(h, 160));
+  hl.addColorStop(0, "rgba(255,255,255,0.08)"); hl.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = hl; ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.beginPath(); ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, r);
+  ctx.strokeStyle = "rgba(255,190,245,0.24)"; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+function shadowText(text, x, y, color, blur) {
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.75)"; ctx.shadowBlur = blur || 14; ctx.shadowOffsetY = 2;
+  ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.restore();
+}
+
+// ---------- header and album cover ----------
+function coverTimes() {
+  const cv = C.cover; if (!cv) return null;
+  const T = BAR_T(cv.bar), hero = cv.style === "hero";
+  return { T, hero, land: hero ? T + 2.3 : T + 0.6, textAt: hero ? T + 2.05 : T + 0.32 };
+}
+function drawCoverAt(x, y, s, alpha, glow) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.shadowColor = `rgba(255,70,180,${0.55 * glow})`; ctx.shadowBlur = 50 * glow;
+  ctx.fillStyle = "#1A0A30"; ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.06); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.06); ctx.clip();
+  if (IMG) ctx.drawImage(IMG, x, y, s, s);
+  else {
+    const g = ctx.createLinearGradient(x, y, x + s, y + s);
+    g.addColorStop(0, "#2B0E52"); g.addColorStop(1, "#FF4F8B");
+    ctx.fillStyle = g; ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = `700 ${Math.round(s * 0.13)}px ${FONT}`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("专辑封面", x + s / 2, y + s / 2);
+    ctx.textAlign = "left";
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.06);
+  ctx.strokeStyle = `rgba(255,220,250,${0.35 * alpha})`; ctx.lineWidth = 2; ctx.stroke();
+}
+function sweep(x, y, s, p) {                      // a diagonal sheen crossing the cover once
+  if (p <= 0 || p >= 1) return;
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.06); ctx.clip();
+  const c = lerp(-0.4, 1.4, p) * s;
+  const g = ctx.createLinearGradient(x + c - s * 0.3, y, x + c + s * 0.3, y + s * 0.6);
+  g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,0.38)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g; ctx.fillRect(x, y, s, s); ctx.restore();
+}
+
+function drawHeader(t, s) {
+  const ct = coverTimes();
+  // intro header, leaves when the cover takes over
+  const outP = ct ? easeInOut((t - (ct.hero ? ct.T + 1.7 : ct.T)) / 0.26) : 0;
+  if (outP < 1) {
+    ctx.save(); ctx.globalAlpha = Math.pow(1 - outP, 2); const dy = -30 * outP;
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `700 34px ${FONT}`; ctx.letterSpacing = "5px"; shadowText(C.kicker, X0, 292 + dy, GOLD); ctx.letterSpacing = "0px";
+    fitFont(C.title, 800, 58, PX1 - X0); shadowText(C.title, X0, 366 + dy, IVORY, 18);
+    ctx.font = `500 34px ${FONT}`; shadowText(C.subtitle, X0, 420 + dy, MUTED);
+    ctx.restore();
+  }
+  if (!ct || t < ct.T) return;
+  const cv = C.cover, dt = t - ct.T;
+  // the cover
+  let x = COVER.x, y = COVER.y, sz = COVER.s, a = 1, glow = 0.5 + 0.5 * s.kick;
+  if (ct.hero) {
+    const big = 540, bx = (W - big) / 2, by = 470;
+    const inP = easeBack(dt / 0.5), fly = easeInOut((dt - 1.7) / 0.6);
+    const s0 = big * lerp(0.82, 1, inP);
+    x = lerp(bx + (big - s0) / 2, COVER.x, fly); y = lerp(by + (big - s0) / 2, COVER.y, fly); sz = lerp(s0, COVER.s, fly);
+    a = clamp01(dt / 0.25); glow = lerp(1, glow, fly);
+    if (fly < 1) {                                   // dim the lanes behind the big cover
+      ctx.fillStyle = `rgba(6,2,16,${0.6 * a * (1 - fly)})`;
+      ctx.beginPath(); ctx.roundRect(PX0, LANE_TOP - 18, PX1 - PX0, LANE_H * 6 + 36, 26); ctx.fill();
+    }
+    drawCoverAt(x, y, sz, a, glow);
+    sweep(x, y, sz, (dt - 0.35) / 0.9);
+  } else {
+    const p = easeBack(dt / 0.6);
+    sz = COVER.s * lerp(0.55, 1, p); x = COVER.x + (COVER.s - sz) / 2; y = COVER.y + (COVER.s - sz) / 2;
+    a = clamp01(dt / 0.2);
+    ctx.save(); ctx.translate(x + sz / 2, y + sz / 2); ctx.rotate((1 - p) * -0.12); ctx.translate(-(x + sz / 2), -(y + sz / 2));
+    drawCoverAt(x, y, sz, a, lerp(1.4, glow, clamp01(dt / 1.2)));
+    ctx.restore();
+    sweep(x, y, sz, (dt - 0.3) / 0.8);
+  }
+  // title block beside the docked cover
+  const tx = COVER.x + COVER.s + 30, maxW = PX1 - tx;
+  const lines = [
+    { text: cv.title, font: () => fitFont(cv.title, 800, 58, maxW), y: 300, color: IVORY, blur: 18 },
+    { text: cv.artist, font: () => fitFont(cv.artist, 600, 30, maxW), y: 350, color: IVORY },
+    { text: cv.album, font: () => fitFont(cv.album, 500, 28, maxW), y: 396, color: MUTED },
+  ];
+  lines.forEach((ln, i) => {
+    const p = easeOut((t - ct.textAt - 0.08 * i) / 0.45);
+    if (p <= 0) return;
+    ctx.save(); ctx.globalAlpha = p; ln.font(); ctx.textBaseline = "alphabetic";
+    shadowText(ln.text, tx + 24 * (1 - p), ln.y, ln.color, ln.blur);
+    ctx.restore();
+  });
+}
+
+// ---------- lanes ----------
+function drawGrid(t, top, bottom) {
+  const a = t - (PLAY_X - X0) / PPS, b = t + (X1 - PLAY_X) / PPS;
+  const bars = new Set(Object.values(D.bars).map(v => v.toFixed(4)));
+  const bt = D.beats;
+  for (let i = 0; i < bt.length - 1; i++) for (let q = 0; q < 4; q++) {
+    const tau = bt[i] + (bt[i + 1] - bt[i]) * q / 4;
+    if (tau < a || tau > b) continue;
+    const x = Math.round(PLAY_X + (tau - t) * PPS);
+    const isBar = q === 0 && bars.has(bt[i].toFixed(4));
+    ctx.fillStyle = isBar ? "rgba(255,220,250,0.22)" : q === 0 ? "rgba(255,220,250,0.10)" : "rgba(255,220,250,0.04)";
+    ctx.fillRect(x - 1, top, 2, bottom - top);
+  }
+}
+function currentIndex(t) { let k = -1; CUES.forEach((c, i) => { if (c.t <= t + 1e-6) k = i; }); return k; }
+
+function drawLanes(t, cue) {
+  const top = LANE_TOP, bottom = LANE_TOP + LANE_H * D.layers.length, g = outGain(t);
+  glass(PX0, top - 18, PX1 - PX0, bottom - top + 36, 26, 0.68);
+  drawGrid(t, top + 44, bottom - 6);
+  const newest = cue && cue.layer;
+  D.layers.forEach((L, i) => {
+    const y = top + i * LANE_H, cy = y + 76, hh = 30;
+    const col = COLOR[L.id], on = lit(L, t);
+    // newest lane tint, flash on entry, and the all-lanes flash
+    let panel = 0;
+    if (L.id === newest && on > 0) panel = 0.07 + 0.16 * Math.exp(-Math.max(0, t - L.on) / 0.5);
+    for (const ft of FLASH_T) if (t >= ft && lit(L, ft) > 0 && envMax(L, ft, ft + 0.4) > 0.1) panel = Math.max(panel, 0.24 * Math.exp(-(t - ft) / 0.5));
+    ctx.save(); ctx.beginPath(); ctx.roundRect(PX0 + 10, y + 4, PX1 - PX0 - 20, LANE_H - 8, 16); ctx.clip();
+    if (panel > 0.003) { ctx.fillStyle = rgba(col, panel * g); ctx.fillRect(PX0, y, PX1 - PX0, LANE_H); }
+    // a light sweep runs across the lane when it switches on
+    const sp = (t - L.on) / 0.8;
+    if (L.on > 0 && sp > 0 && sp < 1) {
+      const xs = lerp(X0 - 200, X1 + 200, easeOut(sp));
+      const sg = ctx.createLinearGradient(xs - 220, 0, xs, 0);
+      sg.addColorStop(0, rgba(col, 0)); sg.addColorStop(1, rgba(col, 0.38 * (1 - sp)));
+      ctx.fillStyle = sg; ctx.fillRect(xs - 220, y, 220, LANE_H);
+    }
+    ctx.restore();
+    // waveform: played part solid with a soft glow, upcoming part dimmer, muted part grey
+    for (let x = X0; x < X1; x += 4) {
+      const a = t + (x - PLAY_X) / PPS, b = a + 4 / PPS;
+      if (b < 0 || a > D.duration) continue;
+      const tau = (a + b) / 2, k = lit(L, tau), og = outGain(tau);
+      const v = envMax(L, a, b) * (k > 0 ? og : 1);
+      if (v < 0.05) continue;
+      const h = Math.max(2, Math.round(v * hh)), past = x + 3 <= PLAY_X;
+      if (k > 0) {
+        const c = mix(DIM, col, k);
+        if (past) { ctx.fillStyle = rgba(c, 0.16); ctx.fillRect(x - 2, cy - h - 3, 7, 2 * h + 6); }
+        ctx.fillStyle = rgba(c, past ? 1 : 0.4);
+      } else ctx.fillStyle = rgba(DIM, past ? 0.6 : 0.35);
+      ctx.beginPath(); ctx.roundRect(x, cy - h, 3, 2 * h, 1.5); ctx.fill();
+    }
+    // label with a level dot
+    const level = on > 0 ? envMax(L, t - 0.03, t + 0.01) * g : 0;
+    ctx.save();
+    if (on > 0) { ctx.shadowColor = rgba(col, 0.9); ctx.shadowBlur = 8 + 14 * level; }
+    ctx.fillStyle = on > 0 ? rgba(col, g) : DIM;
+    ctx.beginPath(); ctx.arc(X0 + 8, y + 30, 6 + 4 * level, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.font = `700 30px ${FONT}`; ctx.textBaseline = "middle";
+    ctx.fillStyle = on > 0 ? (L.id === newest ? rgba(col, g) : rgba(IVORY, 0.9 * g + 0.1)) : DIM;
+    ctx.fillText(C.lanes[L.id], X0 + 28, y + 31);
+  });
+  // playhead with a soft glow and end ticks
+  const pt = top + 44, pb = bottom - 6;
+  ctx.fillStyle = "rgba(255,230,250,0.10)"; ctx.fillRect(PLAY_X - 6, pt, 13, pb - pt);
+  ctx.fillStyle = "rgba(255,240,252,0.92)"; ctx.fillRect(PLAY_X - 1, pt, 3, pb - pt);
+  ctx.beginPath(); ctx.moveTo(PLAY_X - 8, pt - 8); ctx.lineTo(PLAY_X + 9, pt - 8); ctx.lineTo(PLAY_X + 0.5, pt + 2); ctx.closePath(); ctx.fill();
+}
+
+// ---------- captions ----------
+function layout(cue) {
+  if (cue._lay) return cue._lay;
+  const items = []; let y = CAP_TOP + 30;
+  if (cue.card) {
+    ctx.font = `800 50px ${FONT}`; y += 50; items.push({ text: cue.card[0], font: ctx.font, color: GOLD, y, label: true });
+    y += 18; ctx.font = `500 38px ${FONT}`;
+    for (const line of cue.card.slice(1)) for (const w of wrapEven(line, LW)) { y += 54; items.push({ text: w, font: `500 38px ${FONT}`, color: IVORY, y }); }
+  } else {
+    if (cue.label) { ctx.font = `800 64px ${FONT}`; y += 62; items.push({ text: cue.label, font: ctx.font, color: COLOR[cue.layer] || IVORY, y, label: true }); y += 22; }
+    ctx.font = `500 42px ${FONT}`;
+    for (const w of wrapEven(cue.text, LW)) { y += 60; items.push({ text: w, font: `500 42px ${FONT}`, color: cue.label ? IVORY : MUTED, y }); }
+  }
+  return (cue._lay = { items, h: y - CAP_TOP + 34 });
+}
+function drawBlock(cue, alpha, local, dy) {
+  const lay = layout(cue);
+  lay.items.forEach((it, j) => {
+    ctx.save(); ctx.font = it.font; ctx.textBaseline = "alphabetic";
+    if (it.label) {
+      const p = easeOut(local / 0.45);
+      ctx.globalAlpha = alpha * p;
+      shadowText(it.text, X0 - 30 * (1 - p), it.y + dy, it.color, 10);
+      const wbar = ctx.measureText(it.text).width * easeOut((local - 0.12) / 0.5);
+      ctx.fillStyle = it.color; ctx.fillRect(X0, it.y + dy + 14, wbar, 4);
+    } else {
+      const p = easeOut((local - 0.14 - 0.07 * j) / 0.38);
+      ctx.globalAlpha = alpha * p;
+      shadowText(it.text, X0, it.y + dy + 14 * (1 - p), it.color, 8);
+    }
+    ctx.restore();
+  });
+}
+function drawCaption(t) {
+  const i = currentIndex(t); if (i < 0) return;
+  const cur = CUES[i], prev = i > 0 ? CUES[i - 1] : null, dt = t - cur.t;
+  const hCur = layout(cur).h, hPrev = prev && cur.t > 0 ? layout(prev).h : hCur;
+  const h = lerp(hPrev, hCur, easeInOut(dt / 0.32));
+  glass(PX0, CAP_TOP, PX1 - PX0, h, 24, 0.6);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(PX0, CAP_TOP, PX1 - PX0, h, 24); ctx.clip();
+  if (prev && cur.t > 0 && dt < 0.16) drawBlock(prev, 1 - dt / 0.16, 99, -12 * dt / 0.16);
+  drawBlock(cur, 1, cur.t === 0 ? 99 : dt - 0.1, 0);
+  ctx.restore();
+}
+
+window.renderAt = function (t) {
+  const s = sceneState(t);
+  drawScene(bgx, t, s);
+  ctx.drawImage(bg, 0, 0);
+  const i = currentIndex(t), cue = i >= 0 ? CUES[i] : null;
+  drawLanes(t, cue);
+  drawCaption(t);
+  drawHeader(t, s);
+};
+</script></body></html>

@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>曲风探针</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #eeeef2;
+    --text: #17171c;
+    --muted: #5d5d6b;
+    --line: #dcdce3;
+    --accent: #7a3cff;
+    --accent-2: #0a8f8f;
+    --warn-bg: #fff4dc;
+    --warn-text: #7a4b00;
+    --error: #b3261e;
+    --bar-track: #e6e6ec;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e0e13;
+      --surface: #17171f;
+      --surface-2: #20202b;
+      --text: #ececf3;
+      --muted: #a0a0b2;
+      --line: #2c2c3a;
+      --accent: #a77bff;
+      --accent-2: #3fd0c9;
+      --warn-bg: #3a2a08;
+      --warn-text: #ffd58a;
+      --error: #ff8a80;
+      --bar-track: #262633;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+  header h1 { margin: 0; font-size: 28px; letter-spacing: .02em; }
+  header h1 small { font-size: 14px; font-weight: 500; color: var(--muted); margin-inline-start: 8px; }
+  header p { margin: 6px 0 0; color: var(--muted); }
+
+  .drop {
+    display: block;
+    margin-top: 24px;
+    padding: 36px 20px;
+    border: 2px dashed var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background-color .15s;
+  }
+  .drop:hover, body.dragging .drop { border-color: var(--accent); }
+  body.dragging .drop { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .drop strong { display: block; font-size: 18px; }
+  .drop span { color: var(--muted); font-size: 13px; }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  #results { display: grid; gap: 16px; margin-top: 24px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .card-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .card-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .status { margin-top: 12px; color: var(--muted); }
+  .status progress { display: block; inline-size: 100%; margin-top: 8px; accent-color: var(--accent); }
+  .error { margin-top: 12px; color: var(--error); }
+
+  .verdict { margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .verdict .genre { font-size: 24px; font-weight: 700; }
+  .badge {
+    font-size: 12px; padding: 2px 10px; border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+  }
+  .warn { margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 14px; }
+  .stat { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .sub { font-size: 12px; color: var(--muted); }
+
+  .section-title { margin: 18px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .section-title small { font-weight: 400; }
+  .bars { display: grid; gap: 6px; }
+  .bar { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 52px; gap: 10px; align-items: center; font-size: 14px; }
+  .bar .name { overflow-wrap: anywhere; }
+  .bar .name em { font-style: normal; color: var(--muted); font-size: 12px; margin-inline-start: 4px; }
+  .bar .track { height: 10px; border-radius: 999px; background: var(--bar-track); overflow: clip; }
+  .bar .fill { height: 100%; border-radius: inherit; background: var(--accent); }
+  .bars.styles .fill { background: var(--accent-2); }
+  .bar .pct { text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+  /* ---------- 第二版：拆轨 + 分层播放 ---------- */
+  button { font: inherit; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .split { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .split-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pill {
+    border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2);
+    color: var(--text); padding: 6px 14px; cursor: pointer;
+  }
+  .pill.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  .split-note { color: var(--muted); font-size: 13px; }
+
+  .player-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .modes { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--surface-2); }
+  .modes .pill { border: 0; background: transparent; }
+  .modes .pill[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .25); font-weight: 600; }
+  .play-btn { background: var(--text); color: var(--surface); border-color: transparent; font-weight: 700; min-inline-size: 104px; }
+
+  .caption { display: flex; align-items: center; gap: 12px; margin: 16px 0 8px; min-block-size: 36px; font-size: 22px; font-weight: 700; }
+  .beat-dot { inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--line); flex: none; transition: background-color .08s, scale .08s; }
+  .beat-dot.hit { background: var(--accent); scale: 1.5; }
+  .pass-dots { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pass-dot { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+  .pass-dot.done { color: var(--text); }
+  .pass-dot.now { background: var(--accent); color: #fff; }
+
+  .layers { display: grid; gap: 8px; }
+  .layer {
+    --level: 0;
+    display: grid; grid-template-columns: 136px 1fr auto; gap: 10px; align-items: center;
+    padding: 8px 10px; border-radius: 12px; background: var(--surface-2);
+    border: 1px solid color-mix(in srgb, var(--c) calc(var(--level) * 100%), transparent);
+    box-shadow: 0 0 calc(var(--level) * 26px) calc(var(--level) * 2px) color-mix(in srgb, var(--c) 50%, transparent);
+    transition: opacity .25s;
+  }
+  .layer[data-on="0"] { opacity: .4; }
+  .layer-toggle {
+    display: flex; flex-direction: column; align-items: flex-start; text-align: start;
+    background: none; border: 0; border-inline-start: 4px solid var(--c);
+    color: var(--text); cursor: pointer; padding: 2px 8px;
+  }
+  .layer-toggle:disabled { cursor: default; color: var(--text); }
+  .layer-toggle[aria-pressed="false"] .layer-name { text-decoration: line-through; color: var(--muted); }
+  .layer-name { font-weight: 700; }
+  .layer-sub { font-size: 11px; color: var(--muted); }
+  .wave { display: block; inline-size: 100%; block-size: 48px; }
+  .solo-btn { padding: 4px 12px; font-size: 13px; }
+  .solo-btn[aria-pressed="true"] { background: var(--c); color: #fff; border-color: transparent; }
+  .player[data-mode="build"] .solo-btn { visibility: hidden; }
+
+  .seek { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .seek input { flex: 1; accent-color: var(--accent); }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .player-hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+
+  @media (max-width: 520px) {
+    .layer { grid-template-columns: 76px 1fr auto; gap: 6px; }
+    .layer-sub { display: none; }
+    .caption { font-size: 18px; }
+  }
+
+  footer { margin-top: 40px; color: var(--muted); font-size: 12px; }
+  footer p { margin: 4px 0; }
+
+  @media (max-width: 520px) {
+    .bar { grid-template-columns: minmax(96px, 40%) 1fr 46px; font-size: 13px; }
+    .bar .name em { display: block; margin-inline-start: 0; }
+    .verdict .genre { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>曲风探针<small>第二版</small></h1>
+    <p>拖入一首电音，看看它属于哪个曲风、BPM 多少、是什么调；再点“拆轨”，听它是怎么一层层叠起来的。文件只在你自己的电脑上处理，不会上传到网上。</p>
+  </header>
+
+  <label class="drop" id="drop">
+    <strong>把音频文件拖到这里，或点击选择</strong>
+    <span>支持 MP3 / FLAC / WAV / M4A / OGG，可以一次选多首；网易云 .ncm 等加密格式无法分析</span>
+    <input class="visually-hidden" id="file" type="file" multiple
+           accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.opus,.aiff,.aif">
+  </label>
+
+  <div id="results"></div>
+  <p class="visually-hidden" role="status" id="announcer"></p>
+
+  <footer>
+    <p>曲风模型：Essentia Discogs-EffNet（MTG-UPF），基于 Discogs 的 400 种风格，许可 CC BY-NC-SA 4.0，仅限非商用。</p>
+    <p>目前的细分风格里没有 Future Bass、Big Room、Riddim、Color Bass、Rawstyle 等新派风格，大曲风判断更可靠，细分仅供参考。</p>
+    <p>拆轨模型：Demucs htdemucs（代码是 MIT 许可；模型权重的页面没有单独写许可，商用前需要确认）。只能拆成 鼓 / 贝斯 / 人声 / 其他 四轨，合成器、铺底、音效都在“其他”里。最近 15 首歌和拆出的音轨缓存在本机，之后再拖入同一首会直接用缓存。</p>
+  </footer>
+</main>
+
+<template id="card-tpl">
+  <article class="card">
+    <div class="card-head">
+      <h2 class="title"></h2>
+      <span class="meta"></span>
+    </div>
+    <div class="status">
+      <span class="status-text">排队中……</span>
+      <progress aria-label="分析进度"></progress>
+    </div>
+    <div class="body" hidden></div>
+  </article>
+</template>
+
+<script>
+(() => {
+  const ENCRYPTED = new Set(["ncm", "kgm", "kgma", "vpr", "qmc0", "qmc3", "qmcflac", "qmcogg", "mflac", "mgg", "kwm", "uc"]);
+  const resultsEl = document.getElementById("results");
+  const announcer = document.getElementById("announcer");
+  const tpl = document.getElementById("card-tpl");
+  const queue = [];
+  let busy = false;
+
+  const pct = (x, digits = 0) => `${(x * 100).toFixed(digits)}%`;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function announce(msg) {
+    announcer.textContent = "";
+    requestAnimationFrame(() => { announcer.textContent = msg; });
+  }
+
+  function barList(items, cls, valueOf, labelOf, noteOf) {
+    const wrap = el("div", `bars ${cls}`);
+    for (const it of items) {
+      const v = valueOf(it);
+      const row = el("div", "bar");
+      const name = el("span", "name", labelOf(it));
+      const note = noteOf ? noteOf(it) : null;
+      if (note) name.append(el("em", null, note));
+      const track = el("span", "track");
+      track.setAttribute("aria-hidden", "true");
+      const fill = el("span", "fill");
+      fill.style.display = "block";
+      fill.style.width = `${Math.max(0, Math.min(1, v)) * 100}%`;
+      track.append(fill);
+      row.append(name, track, el("span", "pct", pct(v, v < 0.1 ? 1 : 0)));
+      wrap.append(row);
+    }
+    return wrap;
+  }
+
+  function stat(label, value, sub) {
+    const s = el("div", "stat");
+    s.append(el("div", "label", label), el("div", "value", value));
+    if (sub) s.append(el("div", "sub", sub));
+    return s;
+  }
+
+  function renderResult(card, r) {
+    const body = card.querySelector(".body");
+    body.replaceChildren();
+    card.querySelector(".meta").textContent =
+      `${Math.floor(r.duration_sec / 60)}:${String(Math.round(r.duration_sec % 60)).padStart(2, "0")} · 用时 ${r.elapsed_sec} 秒`;
+
+    if (r.verdict) {
+      const v = el("div", "verdict");
+      v.append(el("span", "genre", r.verdict.group), el("span", "badge", r.verdict.level));
+      body.append(v);
+    }
+    if (r.electronic_share < 0.5) {
+      const others = r.parents.filter(p => p.name !== "Electronic").map(p => `${p.name} ${pct(p.share)}`).join("、");
+      body.append(el("div", "warn",
+        `这首可能不是电子乐：电子类只占 ${pct(r.electronic_share)}（其他：${others}），下面的电音曲风仅供参考。`));
+    }
+
+    const stats = el("div", "stats");
+    const b = r.bpm, k = r.key;
+    stats.append(
+      stat("BPM", String(Math.round(b.value)), `可信度${b.confidence} · 半速 ${Math.round(b.half)} / 倍速 ${Math.round(b.double)}`),
+      stat("调性", `${k.key} ${k.scale === "minor" ? "小调" : "大调"}`, k.camelot ? `Camelot ${k.camelot} · 强度 ${k.strength}` : `强度 ${k.strength}`),
+      stat("电子乐占比", pct(r.electronic_share), r.parents.slice(0, 3).map(p => `${p.name} ${pct(p.share)}`).join(" · "))
+    );
+    body.append(stats);
+
+    if (r.groups.length) {
+      body.append(el("div", "section-title", "大曲风占比"));
+      body.append(barList(r.groups.slice(0, 5), "groups", g => g.share, g => g.name));
+    }
+    if (r.styles.length) {
+      const t = el("div", "section-title", "细分风格 ");
+      t.append(el("small", null, "（每个风格单独打分，加起来不等于 100%）"));
+      body.append(t, barList(r.styles, "styles", s => s.score, s => s.name, s => s.group_name));
+    }
+    if (r.track_id) addSplitSection(body, r);
+    body.hidden = false;
+  }
+
+  // ---------- 第二版：拆轨 + 分层播放 ----------
+  const STEM_COLORS = { drums: "#ff5c7a", bass: "#8b5cf6", other: "#22c3b8", vocals: "#f5a524" };
+  const STEM_NAMES = { drums: "鼓", bass: "贝斯", other: "其他", vocals: "人声" };
+  const STEM_SUBS = { drums: "Drums", bass: "Bass", other: "合成器 · 和声 · 音效", vocals: "Vocals" };
+  const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  let activePlayer = null;
+
+  function button(cls, text) {
+    const b = el("button", cls, text);
+    b.type = "button";
+    return b;
+  }
+
+  function addSplitSection(body, r) {
+    const sec = el("section", "split");
+    sec.setAttribute("aria-label", "拆轨与分层播放");
+    showSplitButton(sec, r, "拆轨 · 分层播放", "把歌拆成 鼓 / 贝斯 / 其他 / 人声 四轨，演示一层层叠加的过程");
+    body.append(sec);
+  }
+
+  function showSplitButton(sec, r, label, note) {
+    const row = el("div", "split-row");
+    const btn = button("pill primary", label);
+    btn.addEventListener("click", () => startSeparation(sec, r));
+    row.append(btn);
+    if (note) row.append(el("span", "split-note", note));
+    sec.replaceChildren(row);
+  }
+
+  async function startSeparation(sec, r) {
+    const ctx = new AudioContext();  // 在点击时创建，浏览器才允许发声
+    const status = el("div", "status");
+    const text = el("span", null, "拆轨中……（用 GPU 一般 5–20 秒，第一次会久一点）");
+    const prog = document.createElement("progress");
+    prog.setAttribute("aria-label", "拆轨进度");
+    status.append(text, prog);
+    sec.replaceChildren(status);
+    try {
+      const res = await fetch("/api/separate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ track_id: r.track_id }),
+      });
+      const info = await res.json().catch(() => ({ error: `服务返回了无法识别的结果（${res.status}）` }));
+      if (!res.ok || info.error) throw new Error(info.error || `拆轨失败（${res.status}）`);
+      text.textContent = "加载音轨……";
+      const buffers = await Promise.all(info.stems.map(async s => {
+        const resp = await fetch(s.url);
+        if (!resp.ok) throw new Error("音轨加载失败，请重试");
+        return ctx.decodeAudioData(await resp.arrayBuffer());
+      }));
+      if (activePlayer) activePlayer.dispose();
+      activePlayer = new LayerPlayer(sec, ctx, info, buffers, () => {
+        showSplitButton(sec, r, "重新打开分层播放", "为了省内存，同一时间只保留一个播放器");
+      });
+      announce(`${r.filename} 拆轨完成，可以播放了`);
+    } catch (e) {
+      ctx.close();
+      const err = el("p", "error", e.message || "拆轨失败");
+      const retry = button("pill", "重试");
+      retry.addEventListener("click", () => startSeparation(sec, r));
+      sec.replaceChildren(err, retry);
+    }
+  }
+
+  function bufferPeaks(buffer, t0, t1, points) {
+    const sr = buffer.sampleRate;
+    const a = Math.max(0, Math.floor(t0 * sr)), b = Math.min(buffer.length, Math.floor(t1 * sr));
+    const chans = [...Array(buffer.numberOfChannels).keys()].map(c => buffer.getChannelData(c));
+    const out = new Float32Array(points);
+    const step = Math.max(1, (b - a) / points);
+    for (let i = 0; i < points; i++) {
+      const s0 = Math.floor(a + i * step), s1 = Math.min(b, Math.floor(a + (i + 1) * step));
+      let m = 0;
+      for (let j = s0; j < s1; j++) {
+        let v = 0;
+        for (const ch of chans) v += ch[j];
+        v = Math.abs(v / chans.length);
+        if (v > m) m = v;
+      }
+      out[i] = m;
+    }
+    return out;
+  }
+
+  class LayerPlayer {
+    constructor(root, ctx, info, buffers, onDispose) {
+      this.root = root;
+      this.ctx = ctx;
+      this.info = info;
+      this.onDispose = onDispose;
+      this.loop = info.loop;
+      this.loopDur = this.loop.end - this.loop.start;
+      this.beats = info.beats || [];
+      this.mode = "build";
+      this.offset = 0;
+      this.muted = new Set();
+      this.solo = new Set();
+      this.sources = [];
+      this.timers = [];
+      this.playing = false;
+      this.raf = 0;
+
+      this.stems = info.stems.map((s, i) => ({ ...s, buffer: buffers[i], color: STEM_COLORS[s.name] || "#888" }));
+      this.duration = Math.max(...buffers.map(b => b.duration));
+      // 逐层叠加的顺序：循环段里有声音的轨，按 鼓 → 贝斯 → 其他 → 人声
+      this.order = this.stems.filter(s => s.active_in_loop);
+      if (!this.order.length) this.order = [...this.stems];
+      this.order.forEach((s, k) => { s.joinPass = k; });
+      this.passes = this.order.length + 1;  // 最后再完整循环一遍
+      for (const s of this.stems) if (s.joinPass == null) s.joinPass = this.order.length;
+
+      const loopPeaks = this.stems.map(s => bufferPeaks(s.buffer, this.loop.start, this.loop.end, 600));
+      const loopMax = Math.max(1e-6, ...loopPeaks.map(p => Math.max(...p)));
+      this.stems.forEach((s, i) => { s.loopPeaks = loopPeaks[i].map(v => v / loopMax); });
+
+      this.master = ctx.createGain();
+      this.master.connect(ctx.destination);
+      for (const s of this.stems) {
+        s.gain = ctx.createGain();
+        s.analyser = ctx.createAnalyser();
+        s.analyser.fftSize = 1024;
+        s.levelBuf = new Float32Array(s.analyser.fftSize);
+        s.gain.connect(s.analyser);
+        s.analyser.connect(this.master);
+      }
+      this.buildUI();
+      this.renderFrame();
+    }
+
+    buildUI() {
+      const wrap = el("div", "player");
+      const head = el("div", "player-head");
+      const modes = el("div", "modes");
+      modes.setAttribute("role", "group");
+      modes.setAttribute("aria-label", "播放模式");
+      this.modeBtns = {};
+      for (const [m, label] of [["build", "逐层叠加"], ["free", "自由混音"]]) {
+        const b = button("pill", label);
+        b.addEventListener("click", () => this.setMode(m));
+        this.modeBtns[m] = b;
+        modes.append(b);
+      }
+      this.playBtn = button("pill play-btn", "▶ 播放");
+      this.playBtn.addEventListener("click", () => (this.playing ? this.stop() : this.play()));
+      head.append(modes, this.playBtn);
+
+      const caption = el("div", "caption");
+      this.beatDot = el("span", "beat-dot");
+      this.beatDot.setAttribute("aria-hidden", "true");
+      this.captionText = el("span", null, "");
+      this.captionText.setAttribute("aria-live", "polite");
+      caption.append(this.beatDot, this.captionText);
+
+      this.passDots = el("div", "pass-dots");
+      this.passDots.setAttribute("aria-hidden", "true");
+      this.order.forEach((s, k) => this.passDots.append(el("span", "pass-dot", k === 0 ? STEM_NAMES[s.name] : `+ ${STEM_NAMES[s.name]}`)));
+      this.passDots.append(el("span", "pass-dot", "完整"));
+
+      const layers = el("div", "layers");
+      for (const s of this.stems) {
+        const row = el("div", "layer");
+        row.style.setProperty("--c", s.color);
+        const tg = button("layer-toggle");
+        tg.append(el("span", "layer-name", STEM_NAMES[s.name] || s.name), el("span", "layer-sub", STEM_SUBS[s.name] || s.label));
+        tg.addEventListener("click", () => this.toggle(s, "mute"));
+        const cv = document.createElement("canvas");
+        cv.className = "wave";
+        cv.setAttribute("aria-hidden", "true");
+        const solo = button("pill solo-btn", "独奏");
+        solo.setAttribute("aria-label", `只听${STEM_NAMES[s.name]}`);
+        solo.addEventListener("click", () => this.toggle(s, "solo"));
+        row.append(tg, cv, solo);
+        Object.assign(s, { row, toggleBtn: tg, soloBtn: solo, canvas: cv });
+        layers.append(row);
+      }
+
+      this.seekWrap = el("div", "seek");
+      this.seek = document.createElement("input");
+      Object.assign(this.seek, { type: "range", min: 0, max: this.duration, step: 0.1, value: 0 });
+      this.seek.setAttribute("aria-label", "播放位置");
+      this.timeText = el("span", "time", "");
+      this.seek.addEventListener("input", () => {
+        this.offset = Number(this.seek.value);
+        if (this.playing) { this.stopSources(); this.startFree(this.offset); }
+        this.renderFrame();
+      });
+      this.seekWrap.append(this.seek, this.timeText);
+
+      this.hint = el("p", "player-hint", "");
+      wrap.append(head, caption, this.passDots, layers, this.seekWrap, this.hint);
+      this.wrap = wrap;
+      this.root.replaceChildren(wrap);
+      this.ro = new ResizeObserver(() => this.renderFrame());
+      this.ro.observe(layers);
+      this.updateModeUI();
+    }
+
+    updateModeUI() {
+      const build = this.mode === "build";
+      this.wrap.dataset.mode = this.mode;
+      for (const [m, b] of Object.entries(this.modeBtns)) b.setAttribute("aria-pressed", String(m === this.mode));
+      this.passDots.hidden = !build;
+      this.seekWrap.hidden = build;
+      for (const s of this.stems) {
+        s.toggleBtn.disabled = build;
+        s.toggleBtn.setAttribute("aria-pressed", String(build || !this.muted.has(s)));
+        s.toggleBtn.setAttribute("aria-label", build ? STEM_NAMES[s.name] : `开关${STEM_NAMES[s.name]}`);
+        s.soloBtn.setAttribute("aria-pressed", String(this.solo.has(s)));
+      }
+      const L = this.loop;
+      const info = `拆轨：${this.info.device}，用时 ${this.info.separate_sec} 秒。`;
+      if (build) {
+        const seq = this.order.map(s => STEM_NAMES[s.name]).join(" → ");
+        const range = `${fmtTime(L.start)}–${fmtTime(L.end)}`;
+        const skipped = this.stems.filter(s => !s.active_in_loop).map(s => STEM_NAMES[s.name]);
+        this.hint.textContent = `循环段 ${range}（${L.beats ? "4 小节，自动挑的最响段落" : "约 8 秒"}），按 ${seq} 一层层加进来，最后接着往下播。` +
+          (skipped.length ? `这一段没有${skipped.join("、")}，所以跳过。` : "") + info;
+        this.captionText.textContent = "点“播放”，从鼓开始一层层叠加";
+      } else {
+        this.hint.textContent = `点轨道名开关这一轨，“独奏”只听这一轨，拖动进度条跳转。${info}`;
+        this.captionText.textContent = "自由混音";
+      }
+    }
+
+    setMode(m) {
+      if (m === this.mode) return;
+      this.stop();
+      this.mode = m;
+      this.updateModeUI();
+      this.renderFrame();
+    }
+
+    gainFor(s) {
+      if (this.solo.size) return this.solo.has(s) ? 1 : 0;
+      return this.muted.has(s) ? 0 : 1;
+    }
+
+    toggle(s, kind) {
+      if (this.mode !== "free") return;
+      const set = kind === "solo" ? this.solo : this.muted;
+      set.has(s) ? set.delete(s) : set.add(s);
+      const now = this.ctx.currentTime;
+      for (const x of this.stems) {
+        x.gain.gain.cancelScheduledValues(now);
+        x.gain.gain.setTargetAtTime(this.gainFor(x), now, 0.01);
+      }
+      this.updateModeUI();
+      this.renderFrame();
+    }
+
+    async play() {
+      if (this.ctx.state === "suspended") await this.ctx.resume();
+      if (this.mode === "build") this.startBuild();
+      else this.startFree(this.offset >= this.duration - 0.05 ? 0 : this.offset);
+      this.playing = true;
+      this.playBtn.textContent = "■ 停止";
+      this.tick();
+    }
+
+    makeSource(s, loop) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = s.buffer;
+      if (loop) {
+        src.loop = true;
+        src.loopStart = this.loop.start;
+        src.loopEnd = this.loop.end;
+      }
+      src.connect(s.gain);
+      this.sources.push(src);
+      return src;
+    }
+
+    startBuild() {
+      const ctx = this.ctx, L = this.loop, dur = this.loopDur;
+      const t0 = ctx.currentTime + 0.08;
+      this.t0 = t0;
+      for (const s of this.stems) {
+        const g = s.gain.gain;
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(0, ctx.currentTime);
+        const at = t0 + s.joinPass * dur;
+        g.setValueAtTime(0, Math.max(ctx.currentTime, at - 0.006));
+        g.linearRampToValueAtTime(1, at + 0.006);
+        this.makeSource(s, true).start(t0, L.start);
+      }
+      this.sources[0].onended = () => this.stop();
+      // 最后一遍循环开始后取消循环，播完这一遍就接着往下播
+      const releaseIn = (t0 - ctx.currentTime + (this.passes - 1) * dur + dur * 0.25) * 1000;
+      this.timers.push(setTimeout(() => { for (const src of this.sources) src.loop = false; }, releaseIn));
+    }
+
+    startFree(offset) {
+      const ctx = this.ctx;
+      this.t0 = ctx.currentTime + 0.05;
+      this.freeOffset = offset;
+      for (const s of this.stems) {
+        s.gain.gain.cancelScheduledValues(0);
+        s.gain.gain.setValueAtTime(this.gainFor(s), ctx.currentTime);
+        this.makeSource(s, false).start(this.t0, offset);
+      }
+      this.sources[0].onended = () => { this.offset = 0; this.stop(); };
+    }
+
+    stopSources() {
+      for (const src of this.sources) {
+        src.onended = null;
+        try { src.stop(); } catch { /* 已经停了 */ }
+        src.disconnect();
+      }
+      this.sources = [];
+    }
+
+    stop() {
+      if (this.playing && this.mode === "free") {
+        const p = this.position();
+        if (p != null) this.offset = Math.min(p, this.duration);
+      }
+      this.stopSources();
+      for (const t of this.timers) clearTimeout(t);
+      this.timers = [];
+      cancelAnimationFrame(this.raf);
+      this.playing = false;
+      this.playBtn.textContent = "▶ 播放";
+      for (const s of this.stems) s.row.style.setProperty("--level", 0);
+      this.beatDot.classList.remove("hit");
+      this.updateModeUI();
+      this.renderFrame();
+    }
+
+    elapsed() { return this.ctx.currentTime - this.t0; }
+
+    // 当前播放到原曲的第几秒
+    position() {
+      if (!this.playing) return null;
+      const e = Math.max(0, this.elapsed());
+      if (this.mode === "free") return this.freeOffset + e;
+      const total = this.passes * this.loopDur;
+      return e < total ? this.loop.start + (e % this.loopDur) : this.loop.end + (e - total);
+    }
+
+    currentPass() {
+      if (!this.playing || this.mode !== "build") return -1;
+      return Math.floor(Math.max(0, this.elapsed()) / this.loopDur);
+    }
+
+    isOn(s) {
+      if (this.mode === "build") {
+        const p = this.currentPass();
+        return p < 0 ? true : s.joinPass <= p;
+      }
+      return this.gainFor(s) > 0;
+    }
+
+    tick() {
+      if (!this.playing) return;
+      this.renderFrame();
+      for (const s of this.stems) {
+        s.analyser.getFloatTimeDomainData(s.levelBuf);
+        let sum = 0;
+        for (const v of s.levelBuf) sum += v * v;
+        const rms = Math.sqrt(sum / s.levelBuf.length);
+        // 按这一轨自己最近的最大音量来换算亮度，安静的轨（比如贝斯）也能看出在“动”
+        s.levelPeak = Math.max(rms, (s.levelPeak || 0.02) * 0.997, 0.02);
+        s.row.style.setProperty("--level", Math.min(1, rms / s.levelPeak).toFixed(3));
+      }
+      this.raf = requestAnimationFrame(() => this.tick());
+    }
+
+    renderFrame() {
+      const pos = this.position();
+      const build = this.mode === "build";
+
+      if (this.playing && build) {
+        const p = this.currentPass();
+        let text;
+        if (p < this.order.length) {
+          const s = this.order[p];
+          text = p === 0 ? `第 1 层：${STEM_NAMES[s.name]}` : `第 ${p + 1} 层：+ ${STEM_NAMES[s.name]}`;
+        } else if (p === this.order.length) {
+          text = "全部叠加：这就是完整的这一段";
+        } else {
+          text = "接着往下播放";
+        }
+        if (this.captionText.textContent !== text) this.captionText.textContent = text;
+        [...this.passDots.children].forEach((d, i) => {
+          d.classList.toggle("now", i === p);
+          d.classList.toggle("done", i < p);
+        });
+      } else if (!this.playing && build) {
+        [...this.passDots.children].forEach(d => d.classList.remove("now", "done"));
+      }
+
+      if (!build) {
+        const shown = pos ?? this.offset;
+        if (document.activeElement !== this.seek) this.seek.value = shown;
+        this.timeText.textContent = `${fmtTime(shown)} / ${fmtTime(this.duration)}`;
+      }
+
+      // 节拍点：刚过一拍的 90 毫秒内亮起
+      if (pos != null && this.beats.length) {
+        let lo = 0, hi = this.beats.length - 1;
+        while (lo < hi) { const mid = (lo + hi + 1) >> 1; this.beats[mid] <= pos ? (lo = mid) : (hi = mid - 1); }
+        this.beatDot.classList.toggle("hit", pos - this.beats[lo] >= 0 && pos - this.beats[lo] < 0.09);
+      }
+
+      const css = getComputedStyle(document.documentElement);
+      const textColor = css.getPropertyValue("--text").trim() || "#888";
+      for (const s of this.stems) {
+        s.row.dataset.on = this.isOn(s) ? "1" : "0";
+        this.drawWave(s, pos, textColor);
+      }
+    }
+
+    drawWave(s, pos, textColor) {
+      const cv = s.canvas;
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(1, Math.round(cv.clientWidth * dpr)), h = Math.max(1, Math.round(cv.clientHeight * dpr));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const g = cv.getContext("2d");
+      g.clearRect(0, 0, w, h);
+      const build = this.mode === "build";
+      const peaks = build ? s.loopPeaks : s.peaks;
+      const t0 = build ? this.loop.start : 0;
+      const t1 = build ? this.loop.end : this.duration;
+
+      if (!build) {  // 整首模式下标出循环段的位置
+        g.fillStyle = s.color;
+        g.globalAlpha = 0.1;
+        g.fillRect((this.loop.start / this.duration) * w, 0, (this.loopDur / this.duration) * w, h);
+      }
+      g.globalAlpha = 0.9;
+      g.fillStyle = s.color;
+      const barW = Math.max(1, Math.floor(2 * dpr));
+      for (let x = 0; x < w; x += barW + 1) {
+        const v = peaks[Math.min(peaks.length - 1, Math.floor((x / w) * peaks.length))];
+        const bh = Math.max(1, v * h * 0.92);
+        g.fillRect(x, (h - bh) / 2, barW, bh);
+      }
+      if (pos != null && pos >= t0 && pos <= t1) {
+        const x = ((pos - t0) / (t1 - t0)) * w;
+        g.globalAlpha = 1;
+        g.fillStyle = textColor;
+        g.fillRect(Math.round(x), 0, Math.max(1, Math.round(dpr * 1.5)), h);
+      }
+      g.globalAlpha = 1;
+    }
+
+    dispose() {
+      this.stop();
+      this.ro.disconnect();
+      this.ctx.close();
+      if (this.onDispose) this.onDispose();
+    }
+  }
+
+  function showError(card, msg) {
+    const body = card.querySelector(".body");
+    body.replaceChildren(el("p", "error", msg));
+    body.hidden = false;
+  }
+
+  function addCard(file) {
+    const card = tpl.content.firstElementChild.cloneNode(true);
+    card.querySelector(".title").textContent = file.name;
+    resultsEl.prepend(card);
+    return card;
+  }
+
+  async function analyzeOne({ file, card }) {
+    const statusEl = card.querySelector(".status");
+    statusEl.querySelector(".status-text").textContent = "分析中……（几秒到十几秒）";
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+        body: file,
+      });
+      let data;
+      try { data = await res.json(); } catch { data = { error: `服务返回了无法识别的结果（${res.status}）` }; }
+      statusEl.remove();
+      if (!res.ok || data.error) {
+        showError(card, data.error || `分析失败（${res.status}）`);
+        announce(`${file.name} 分析失败`);
+      } else {
+        renderResult(card, data);
+        announce(`${file.name} 分析完成：${data.verdict ? data.verdict.group : ""}`);
+      }
+    } catch (e) {
+      statusEl.remove();
+      showError(card, "连不上本地服务。请确认启动窗口还开着，然后刷新页面重试。");
+      announce(`${file.name} 分析失败`);
+    }
+  }
+
+  async function pump() {
+    if (busy) return;
+    busy = true;
+    while (queue.length) await analyzeOne(queue.shift());
+    busy = false;
+  }
+
+  function handleFiles(files) {
+    for (const file of files) {
+      const card = addCard(file);
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (ENCRYPTED.has(ext)) {
+        card.querySelector(".status").remove();
+        showError(card, `.${ext} 是音乐平台的加密格式，无法分析。请用 MP3 / FLAC / WAV / M4A 等普通格式。`);
+        continue;
+      }
+      queue.push({ file, card });
+    }
+    pump();
+  }
+
+  const input = document.getElementById("file");
+  input.addEventListener("change", () => { handleFiles([...input.files]); input.value = ""; });
+
+  let dragDepth = 0;
+  window.addEventListener("dragenter", e => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    dragDepth++;
+    document.body.classList.add("dragging");
+  });
+  window.addEventListener("dragover", e => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) document.body.classList.remove("dragging");
+  });
+  window.addEventListener("drop", e => {
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove("dragging");
+    if (e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]);
+  });
+
+  // 供调试用：在控制台里 window.__renderDemo(结果对象) 可直接渲染一张卡片
+  window.__renderDemo = (r) => {
+    const card = addCard({ name: r.filename || "demo" });
+    card.querySelector(".status").remove();
+    renderResult(card, r);
+  };
+})();
+</script>
+</body>
+</html>
