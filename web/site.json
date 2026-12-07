@@ -1,6 +1,9 @@
 {
-  "title": "曲风探针",
+  "title": "夜棱镜",
+  "title_en": "Noxprism",
+  "page_title": "夜棱镜 Noxprism｜电子音乐曲风分析",
   "description": "拖入一首电子音乐，在浏览器里识别曲风、BPM 和调性。歌不会上传。",
+  "site_url": "",
   "skin": "c",
   "cstyle": "2",
   "keep_switch": false,

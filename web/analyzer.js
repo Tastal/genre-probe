@@ -1,4 +1,4 @@
-/* 曲风探针 网页版：页面这一侧。解码音频（浏览器自带的解码器），交给两个后台线程同时分析：
+/* 夜棱镜 网页版：页面这一侧。解码音频（浏览器自带的解码器），交给两个后台线程同时分析：
      analyzer-worker.js  曲风（mel 频谱 + Discogs-EffNet 模型）
      rhythm-worker.js    BPM、节拍、调性（essentia.js）
    两边算完后在这里拼成一份结果。给 app.js 用的接口：

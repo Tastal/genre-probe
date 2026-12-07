@@ -1,4 +1,6 @@
-# 曲风探针 · 第二版
+# 夜棱镜 Noxprism
+
+（原名曲风探针。本地版的启动脚本还沿用旧名。）
 
 拖入一首电音，给出：大曲风占比、细分风格分数、BPM、调性（含 Camelot 调号）。
 再点 **“分轨”**，把歌拆成 鼓 / 贝斯 / 其他 / 人声 四轨，演示它是怎么一层层叠起来的；
@@ -78,7 +80,7 @@
 
 ## 网页版（公开网站）
 
-只有曲风识别（含 BPM、调性），在访客自己的浏览器里算，歌不上传，不需要服务器算力。分轨按钮点了显示“分轨功能即将上线”，并记一次点击（填了百度统计 ID 才会发出去）。
+只有曲风识别（含 BPM、调性），在访客自己的浏览器里算，歌不上传，不需要服务器算力。分轨按钮点了弹出“分轨即将上线”的提示框，并记一次点击（填了百度统计 ID 才会发出去）。
 
 - 和本地版用同一套模型和算法：曲风是 Discogs-EffNet 的官方 ONNX 版（onnxruntime-web 运行），mel 频谱用 JS 照 Essentia 的算法重写；BPM、节拍、调性用 essentia.js。两个后台线程同时算（曲风一个、节拍和调性一个），一首 3–4 分钟的歌在台式机上约 4–5 秒。
 - 和本地版对比（16 首，2026-12-05）：44.1 kHz 的歌结论、曲风、细分、BPM、调性完全一样；48 kHz 的歌浏览器解码时会先转成 44.1 kHz，分数差 0.005 以内，结论都一样，其中一首 BPM 差 2（139.8 / 141.9）。
@@ -89,8 +91,10 @@
 
 1. 准备模型文件（只需一次，WSL 里，需要 onnx、onnxruntime、essentia）：先从 https://essentia.upf.edu/models/feature-extractors/discogs-effnet/ 下载 `discogs-effnet-bsdynamic-1.onnx` 放进 `models/`，再运行
    `~/.venvs/genre-probe/bin/python tools/make_web_model.py`，生成到 `web/models/`。
-2. 设置在 `web/site.json`：标题、简介、外观（`skin` 是 `"a"` 或 `"c"`，C 的画面是 `cstyle`；现在是 C 涟漪）、是否保留“设计方案”和“画面”切换（`keep_switch`）、百度统计 ID（`baidu_tongji`）、源代码地址（`source_url`，用了 AGPL 的 essentia.js，要公开网页源代码；现在是 https://github.com/Tastal/genre-probe ，显示在“模型与开源许可”页）。
+2. 设置在 `web/site.json`：名称（`title` 夜棱镜、`title_en` Noxprism、浏览器标签上显示的 `page_title`）、简介、网址（`site_url`，绑定域名后填 `https://域名`，填了才生成分享链接用的标题和预览图）、外观（`skin` 是 `"a"` 或 `"c"`，C 的画面是 `cstyle`；现在是 C 涟漪）、是否保留“设计方案”和“画面”切换（`keep_switch`）、百度统计 ID（`baidu_tongji`）、源代码地址（`source_url`，用了 AGPL 的 essentia.js，要公开网页源代码；现在是 https://github.com/Tastal/genre-probe ，显示在“模型与开源许可”页）。
+   标志原图是 `brand/noxprism-logo.png`。换了标志后运行 `python tools/make_icons.py`（需要 Pillow），重新生成 `static/` 里的标题标志 `mark.svg`、浏览器小图标 `favicon.svg` / `favicon.ico`、iPhone 主屏图标 `apple-touch-icon.png` 和分享预览图 `og-image.jpg`。小图标是照原图构图重画的粗线版，原图的细线缩小后看不清。
 3. 打包：`python tools/build_web.py`（Windows 或 WSL 的 Python 都行），生成纯静态网站 `dist/`。
+   改了页面上的中文以后，先运行 `python tools/make_web_fonts.py`（需要 `pip install fonttools brotli`），重新生成自带的中文字体 `web/fonts/noto-serif-sc-ui.woff2`（Noto Serif SC 里只留界面用字，约 80 KB）；不重新生成时，新加的字会退回系统字体。
 4. 本机预览：`python tools/serve_web.py`，打开 http://localhost:8790。加 `--slow 2` 模拟每秒 2 MB 的网速，看第一次加载的样子。
 5. 上线：把 `dist/` 整个上传到静态托管（EdgeOne Pages、Cloudflare Pages 等）。`dist/_headers`（Cloudflare）和 `dist/edgeone.json`（EdgeOne）里是缓存设置：页面每次检查更新，脚本和模型缓存一周（网址带版本号，内容一变就换网址）。`edgeone.json` 的格式还没在 EdgeOne 上验证过，上线后要看一下 `index.html` 的响应头里是不是 `Cache-Control: no-cache`。
 
@@ -125,15 +129,16 @@ python tests/web_compare.py 本地.json 网页.json
 | `static/base.css`、`static/skin-{a,c}.css` | 共用结构 + 两套方案各自的样式 |
 | `static/stage-a.js`、`static/stage-c.js`、`static/stage-c2d.js` | 两套方案的画面（C 是 WebGL 3D，c2d 是不支持 WebGL 时的备用） |
 | `static/stage-tracks.js` | C 的另外四个画面：叠片、山脊、琴弦、轨道格 |
+| `brand/noxprism-logo.png`、`static/mark.svg`、`static/favicon.*`、`static/apple-touch-icon.png`、`static/og-image.jpg` | 标志原图，和由它生成的标题标志、各尺寸图标、分享预览图（`tools/make_icons.py`） |
 | `启动曲风探针.vbs` / `停止曲风探针.vbs` | 无窗口一键启动 / 停止 |
 | `start.bat` / `run.sh` | 带命令行窗口的启动 / WSL 启动脚本 |
 | `setup_wsl.sh` / `requirements.txt` | 安装环境和下载模型 |
 | `models/` | （不在仓库里）Essentia 曲风模型文件；`models/stems/` 是细分轨的权重（Demucs 模型由程序自动下载到 Hugging Face 缓存） |
 | `web/analyzer.js` | 网页版：解码音频、降采样，交给两个后台线程，拼出结果 |
 | `web/analyzer-worker.js`、`web/rhythm-worker.js` | 网页版的两个后台线程：曲风（mel 频谱 + 模型 + 汇总）；BPM、节拍、调性 |
-| `web/site.json`、`web/site.js`、`web/about.html`、`web/fonts/` | 网页版设置、点击统计、“模型与开源许可”页、自带的西文字体 |
+| `web/site.json`、`web/site.js`、`web/about.html`、`web/fonts/` | 网页版设置、点击统计、“模型与开源许可”页、自带的字体（西文两套 + 只含界面用字的 Noto Serif SC） |
 | `web/models/`、`web/vendor/` | 网页版的模型文件（`tools/make_web_model.py` 生成）；onnxruntime-web 和 essentia.js |
-| `tools/make_web_model.py`、`tools/build_web.py`、`tools/serve_web.py` | 准备网页版模型、打包到 `dist/`、本机预览和批量测试 |
+| `tools/make_web_model.py`、`tools/make_web_fonts.py`、`tools/make_icons.py`、`tools/build_web.py`、`tools/serve_web.py` | 准备网页版模型、生成界面用的中文字体子集、生成图标、打包到 `dist/`、本机预览和批量测试 |
 | `tests/` | 测试脚本：网页版和本地版对比（`web_reference.py`、`web_compare.py`）、合成测试音频、启动检查、命令行拆轨、循环段检查、准确率评测、分轨实测（`bench_stems.sh`、`split_songs.sh`）、切试听片段（`make_listen_clips.sh`）、存特征和试分类头（`embed_testset.py`、`probe_testset.py`）、训练 House 子风格分类头（`train_house_head.py`） |
 
 ## 准确率评测

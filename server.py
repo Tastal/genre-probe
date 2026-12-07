@@ -40,6 +40,8 @@ STATIC_FILES = {
     "base.css": _CSS, "skin-a.css": _CSS, "skin-c.css": _CSS,
     "app.js": _JS, "stage-a.js": _JS, "stage-c.js": _JS, "stage-c2d.js": _JS, "stage-tracks.js": _JS,
     "index.v2.html": "text/html; charset=utf-8",
+    "mark.svg": "image/svg+xml", "favicon.svg": "image/svg+xml", "favicon.ico": "image/x-icon",
+    "apple-touch-icon.png": "image/png", "og-image.jpg": "image/jpeg",
 }
 STEM_URL = re.compile(r"^/api/tracks/([0-9a-f]{16})/((?:drums|bass|other|vocals)(?:\.[a-z]{1,12})?)\.flac$")
 

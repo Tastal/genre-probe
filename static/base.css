@@ -12,6 +12,8 @@ h1, h2, h3, p, ol, fieldset { margin: 0; padding: 0; border: 0; }
 ol { list-style: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, .drop:focus-within, .switch label:focus-within { outline: 3px solid var(--focus, currentColor); outline-offset: 3px; }
+/* 标题前的标志（棱镜），跟着标题字号缩放 */
+.mast .mark { display: inline-block; block-size: 1.15em; inline-size: auto; vertical-align: -.2em; margin-inline-end: .3em; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;

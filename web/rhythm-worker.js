@@ -1,4 +1,4 @@
-/* 曲风探针 网页版：BPM、节拍和调性（Web Worker）。和曲风分析线程（analyzer-worker.js）同时运行，
+/* 夜棱镜 网页版：BPM、节拍和调性（Web Worker）。和曲风分析线程（analyzer-worker.js）同时运行，
    两边的结果由页面这一侧（analyzer.js）拼起来。和本地版 analyze.py 一样用 Essentia（这里是 essentia.js）：
    - BPM / 节拍：RhythmExtractor2013（multifeature，40–208 BPM）
    - 调性：KeyExtractor（braw）

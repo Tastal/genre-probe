@@ -15,6 +15,8 @@
     letter-spacing: -.045em;
     text-shadow: calc(.04em + var(--kick, 0) * .04em) calc(.04em + var(--kick, 0) * .04em) 0 var(--m), calc(var(--bass, 0) * -.03em) 0 0 var(--cy);
   }
+  /* 套印风格是浅色纸面，发光的棱镜标志放不进去（只用在网页版的方案 C） */
+  .mast .mark { display: none; }
   /* 播放时：整页四周有一圈跟着底鼓跳的洋红边 */
   body::after { content: ""; position: fixed; inset: 0; z-index: 15; pointer-events: none; box-shadow: inset 0 0 0 calc(var(--kick, 0) * 12px) var(--m); }
   .lede { margin-block-start: 22px; font-size: 18px; font-weight: 500; }

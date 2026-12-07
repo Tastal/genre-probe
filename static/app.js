@@ -1,4 +1,4 @@
-/* 曲风探针：共用引擎（上传、分析结果、拆轨、音频播放、给舞台提供每帧数据）。
+/* 夜棱镜：共用引擎（上传、分析结果、拆轨、音频播放、给舞台提供每帧数据）。
    外观由 skin-*.css 决定，舞台画面由 stage-*.js 里的类决定，三套方案共用这一份逻辑。 */
 (() => {
   "use strict";
@@ -26,6 +26,13 @@
     b.type = "button";
     return b;
   }
+  // 进度条：样式表用 --p（0–1）画出已经走过的那一段
+  function setRange(input, v) {
+    input.value = v;
+    const max = Number(input.max) || 0;
+    input.style.setProperty("--p", max > 0 ? Math.min(1, Number(input.value) / max).toFixed(4) : "0");
+  }
+  document.addEventListener("input", e => { if (e.target.type === "range") setRange(e.target, e.target.value); });
   const announcer = document.getElementById("announcer");
   function announce(msg) {
     announcer.textContent = "";
@@ -311,17 +318,37 @@
   function addSplitSection(_body, r) {
     const btn = button("btn primary split-btn", "分轨");
     if (WEB) {
-      // 网页版还没有分轨：点了告诉访客即将上线，并记一次“想用”（每首歌只记一次）
+      // 网页版还没有分轨：点了弹出提示框说明，按钮保持原样；并记一次“想用”（每首歌只记一次）
       let counted = false;
       btn.addEventListener("click", () => {
-        if (!splitSlot.querySelector(".soon")) splitSlot.append(el("p", "soon", "分轨功能即将上线"));
-        announce("分轨功能即将上线");
+        showSplitSoon();
         if (!counted) { counted = true; GP.track?.("split_click"); }
       });
     } else {
       btn.addEventListener("click", () => startSeparation(r, btn));
     }
     splitSlot.replaceChildren(btn);
+  }
+
+  // 网页版的“分轨即将上线”提示框：第一次用到时才建。Esc、“知道了”、点框外的暗处都能关，关了焦点回到分轨按钮
+  let splitSoon = null;
+  function showSplitSoon() {
+    if (!splitSoon) {
+      splitSoon = el("dialog", "soon-dialog");
+      splitSoon.setAttribute("aria-labelledby", "soon-title");
+      // 内容包一层：点到这层以外（也就是框外的暗处）时，事件目标才是 dialog 本身
+      const body = el("div", "soon-body");
+      const h = el("h2", null, "分轨即将上线");
+      h.id = "soon-title";
+      const p = el("p", null, "把这首歌拆成鼓、贝斯、人声和其他乐器四层，每一层都能单独听。");
+      const ok = button("btn primary", "知道了");
+      ok.addEventListener("click", () => splitSoon.close());
+      body.append(h, p, ok);
+      splitSoon.append(body);
+      splitSoon.addEventListener("click", e => { if (e.target === splitSoon) splitSoon.close(); });
+      document.body.append(splitSoon);
+    }
+    splitSoon.showModal();
   }
 
   async function startSeparation(r, btn) {
@@ -1055,7 +1082,7 @@
 
       if (!build) {
         const shown = pos ?? this.offset;
-        if (document.activeElement !== this.seek) this.seek.value = shown;
+        if (document.activeElement !== this.seek) setRange(this.seek, shown);
         this.timeText.textContent = `${fmtTime(shown)} / ${fmtTime(this.duration)}`;
         if (this.playing) this.setCaption("", "自由混音");
         this.drawOverview(shown);
@@ -1150,7 +1177,7 @@
       playerUi.replaceChildren(wrap);
 
       const show = () => {
-        seek.value = a.currentTime;
+        setRange(seek, a.currentTime);
         time.textContent = `${fmtTime(a.currentTime)} / ${fmtTime(Number.isFinite(a.duration) ? a.duration : 0)}`;
       };
       a.addEventListener("loadedmetadata", () => { seek.max = a.duration; show(); });

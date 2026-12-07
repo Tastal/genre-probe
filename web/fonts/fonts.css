@@ -1,5 +1,7 @@
-/* 网页版自带的两套西文字体（只含拉丁字符，约 120 KB），国内打不开 Google Fonts 也能正常显示。
-   中文用系统自带字体（微软雅黑、苹方、宋体等）。两套字体都是 SIL Open Font License 1.1。 */
+/* 网页版自带的字体，国内打不开 Google Fonts 也能正常显示。都是 SIL Open Font License 1.1。
+   - 两套西文字体（只含拉丁字符，约 120 KB）
+   - GP Serif SC：Noto Serif SC 里只留界面上用到的字（tools/make_web_fonts.py 生成，约 60 KB）。
+     缺的字自动退回系统字体；歌名这类事先不知道的文字不用它（见 skin-c.css 的 --font-free） */
 @font-face {
   font-family: "Anybody";
   font-style: normal;
@@ -24,4 +26,11 @@
   font-display: swap;
   src: url("cormorant-garamond-italic-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "GP Serif SC";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("noto-serif-sc-ui.woff2") format("woff2");
 }

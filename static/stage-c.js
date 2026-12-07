@@ -26,7 +26,7 @@
   };
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const phase0 = f => (f.phase == null ? 0 : f.phase);
-  const INTERACTIVE = "button, input, label, a, .sheet, .player, .switch, .hero-actions";
+  const INTERACTIVE = "button, input, label, a, dialog, .sheet, .player, .switch, .hero-actions";
 
   const VS = `attribute vec3 aPos; attribute vec3 aCol; uniform mat4 uMVP; varying vec3 vCol;
     void main() { gl_Position = uMVP * vec4(aPos, 1.0); vCol = aCol; }`;
@@ -329,9 +329,14 @@
 
       // 镜头：播放时自己慢慢转，层数越多转得越快；拖动之后先停一会儿
       if ((playing || idle) && !calm && !this.drag && t - this.userT > 2.5) this.yaw += dt * (idle ? 0.05 : 0.04 + 0.1 * I);
-      const dist = this.dist - (calm ? 0 : 0.55 * this.punch + 0.04 * kick * I);
+      // 竖屏（手机）时镜头往后退，让最外圈的环左右都能放下，不被窗口切掉
+      const fit = Math.max(1, 0.85 / (w / h));
+      const dist = this.dist * fit - (calm ? 0 : 0.55 * this.punch + 0.04 * kick * I);
       const cp = Math.cos(this.pitch), eye = [dist * cp * Math.sin(this.yaw), dist * Math.sin(this.pitch), dist * cp * Math.cos(this.yaw)];
       const fov = 0.74, mvp = viewProj(eye, [0, 0.06, 0], fov, w / h);
+      // 竖屏时把整幅画面往上挪（最多挪到离顶部约 36% 的高度），下面留给播放和结果，第一屏不空一大块
+      const raise = 0.28 * Math.min(1, Math.max(0, (0.85 - w / h) / 0.4));
+      if (raise) for (let c = 0; c < 4; c++) mvp[c * 4 + 1] += raise * mvp[c * 4 + 3];
 
       this.tn = 0; this.ln = 0; this.pn = 0;
       const radius = i => (V === "3" ? 0.46 + 0.25 * i : 0.34 + 0.22 * i);

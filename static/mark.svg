@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="340 365 600 480">
+  <defs>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="340" y1="0" x2="940" y2="0">
+      <stop offset="0" stop-color="#EEF3FF" stop-opacity="0"/>
+      <stop offset=".25" stop-color="#EEF3FF"/>
+      <stop offset=".75" stop-color="#EEF3FF"/>
+      <stop offset="1" stop-color="#8EC5FF"/>
+    </linearGradient>
+  </defs>
+  <polyline points="627,383 903,770 848,823" fill="none" stroke="#EEF3FF" stroke-opacity=".55" stroke-width="12" stroke-linejoin="round"/>
+  <polygon points="627,383 375,823 848,823" fill="none" stroke="#EEF3FF" stroke-width="20"/>
+  <path d="M340,719.3 L444,703 C530,706 660,690 749,625 L940,586.9" fill="none" stroke="url(#beam)" stroke-width="12" stroke-linecap="round"/>
+</svg>

@@ -6,9 +6,11 @@
 网页版和本地版共用 static/ 里的页面和脚本，区别是：
 - 分析在访客的浏览器里做（web/analyzer.js 解码，web/analyzer-worker.js 算曲风、web/rhythm-worker.js 算 BPM 和调性，
   两个线程同时跑），歌不上传
-- 分轨按钮点了显示“即将上线”，并记一次点击（填了百度统计 ID 才会发出去）
+- 分轨按钮点了弹出“分轨即将上线”的提示框，并记一次点击（填了百度统计 ID 才会发出去）
 - 字体改成自带的（国内打不开 Google Fonts）
-设置在 web/site.json：外观（skin a / c，C 的画面 cstyle）、是否保留“设计方案”切换、百度统计 ID、源代码地址。
+设置在 web/site.json：名称（title、title_en、浏览器标签上的 page_title）、简介、网址（site_url，填了才生成分享预览信息）、
+外观（skin a / c，C 的画面 cstyle）、是否保留“设计方案”切换、百度统计 ID、源代码地址。
+标志和图标先用 tools/make_icons.py 生成到 static/。
 模型文件先用 tools/make_web_model.py 生成到 web/models/。
 """
 from __future__ import annotations
@@ -28,7 +30,9 @@ DIST = HERE / "dist"
 MARK = ".genre-probe-dist"   # dist 里有这个文件才会被整个清掉，防止删错目录
 
 STATIC_FILES = ["base.css", "skin-a.css", "skin-c.css", "stage-a.js", "stage-c2d.js", "stage-c.js",
-                "stage-tracks.js", "app.js"]
+                "stage-tracks.js", "app.js",
+                # 标志和图标（tools/make_icons.py 从 brand/noxprism-logo.png 生成）
+                "mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.jpg"]
 WEB_FILES = ["analyzer.js", "analyzer-worker.js", "rhythm-worker.js", "site.js"]
 MODEL_FILES = ["discogs-effnet.onnx", "discogs400-labels.json", "house_sub_head.json", "musicnn-mel.json"]
 
@@ -63,9 +67,22 @@ def build_index(cfg: dict, v: str) -> str:
     s = (STATIC / "index.html").read_text(encoding="utf-8")
     attrs = f'lang="zh-CN" data-mode="web" data-cstyle="{html.escape(cfg["cstyle"])}"'
     s = must_sub(r'<html lang="zh-CN">', f"<html {attrs}>", s, "<html> 标签")
-    s = must_sub(r"<title>.*?</title>",
-                 f'<title>{html.escape(cfg["title"])}</title>\n'
-                 f'<meta name="description" content="{html.escape(cfg["description"])}">', s, "<title>")
+    page_title = cfg.get("page_title") or cfg["title"]
+    head = (f'<title>{html.escape(page_title)}</title>\n'
+            f'<meta name="description" content="{html.escape(cfg["description"])}">')
+    # 分享链接时的标题、简介和预览图。预览图要写完整网址，所以填了网址（site_url）才加
+    url = (cfg.get("site_url") or "").strip().rstrip("/")
+    if url:
+        if not re.fullmatch(r"https://[\w.-]+", url):
+            fail('web/site.json 里 site_url 应该是 "https://域名" 的样子，后面不带路径')
+        e = html.escape
+        head += (f'\n<link rel="canonical" href="{e(url)}/">\n'
+                 f'<meta property="og:type" content="website">\n'
+                 f'<meta property="og:url" content="{e(url)}/">\n'
+                 f'<meta property="og:title" content="{e(page_title)}">\n'
+                 f'<meta property="og:description" content="{e(cfg["description"])}">\n'
+                 f'<meta property="og:image" content="{e(url)}/static/og-image.jpg">')
+    s = must_sub(r"<title>.*?</title>", lambda m: head, s, "<title>")
 
     skin = cfg["skin"]
     if skin not in ("a", "c"):
@@ -146,6 +163,7 @@ def main() -> None:
 
     for f in STATIC_FILES:
         copy(STATIC / f, DIST / "static" / f)
+    copy(STATIC / "favicon.ico", DIST / "favicon.ico")   # 有的浏览器不看页面里写的图标，直接要网站根目录的这个文件
     for f in (WEB / "fonts").iterdir():
         copy(f, DIST / "static" / "fonts" / f.name)
     for f in WEB_FILES:

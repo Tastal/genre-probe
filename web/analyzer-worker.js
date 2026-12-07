@@ -1,4 +1,4 @@
-/* 曲风探针 网页版：曲风分析线程（Web Worker，歌不会上传）。BPM 和调性在另一个线程（rhythm-worker.js）里
+/* 夜棱镜 网页版：曲风分析线程（Web Worker，歌不会上传）。BPM 和调性在另一个线程（rhythm-worker.js）里
    同时算，两边的结果由页面这一侧（analyzer.js）拼起来。和本地版 analyze.py 用同一套模型和算法：
    - 曲风：MTG Discogs-EffNet（官方 ONNX 版，onnxruntime-web 运行）。输入的 mel 频谱用 JS 计算，
      和 Essentia 的 TensorflowInputMusiCNN 相同；分帧、切片方式与 TensorflowPredictEffnetDiscogs 相同
