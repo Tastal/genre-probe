@@ -45,6 +45,12 @@
   }
   /* 棱镜标志带一点蓝白光晕，跟标题一样随音量变亮 */
   .mast .mark { block-size: 1.3em; vertical-align: -.3em; margin-inline-end: .32em; filter: drop-shadow(0 0 calc(3px + var(--level, 0) * 16px) rgb(150 190 255 / .7)); }
+  /* 这套方案用图片版标题（标志和“夜棱镜”是一张图），光晕随音量变亮 */
+  .mast .title-text { display: none; }
+  .mast .title-img {
+    display: block; block-size: clamp(72px, 7vw, 92px); inline-size: auto;
+    filter: drop-shadow(0 0 calc(var(--level, 0) * 18px) rgb(150 190 255 / .6));
+  }
   .lede { margin-block-start: 6px; font-size: 14px; color: var(--muted); letter-spacing: .06em; }
 
   .caption { margin: 0; align-items: baseline; min-block-size: 0; text-shadow: 0 0 calc(var(--level, 0) * 30px) rgb(247 203 94 / .6); }
@@ -210,6 +216,7 @@
   /* drop 之后：标题和字幕更亮 */
   &[data-drop] .caption { text-shadow: 0 0 calc(14px + var(--kick, 0) * 46px) rgb(247 203 94 / .9); }
   &[data-drop] .mast h1 { text-shadow: 0 0 calc(14px + var(--kick, 0) * 50px) rgb(255 122 92 / .9); }
+  &[data-drop] .mast .title-img { filter: drop-shadow(0 0 calc(6px + var(--kick, 0) * 24px) rgb(255 122 92 / .75)); }
 
   /* 宽屏：不滚动，左边是标题和控制，右边是分析结果，中间留给星系 */
   @media (min-width: 1100px) and (min-height: 620px) {
@@ -240,6 +247,7 @@
     .mast { text-align: center; }
     /* 字距会在最后一个字后面也留一段空，居中时整体偏左；首行缩进同样的量抵回来 */
     .mast h1 { text-indent: .36em; }
+    .mast .title-img { margin-inline: auto; }
     .lede { margin-inline: auto; }
     .stage-wrap { margin-block-start: min(64vh, 110vw); }
     /* 手机竖屏：画面已经往上挪了（stage-c.js），播放条紧跟在环的下面 */

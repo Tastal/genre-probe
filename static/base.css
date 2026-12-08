@@ -14,6 +14,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, .drop:focus-within, .switch label:focus-within { outline: 3px solid var(--focus, currentColor); outline-offset: 3px; }
 /* 标题前的标志（棱镜），跟着标题字号缩放 */
 .mast .mark { display: inline-block; block-size: 1.15em; inline-size: auto; vertical-align: -.2em; margin-inline-end: .3em; }
+/* 标题有两种：图片版（标志和名字是一张图，方案 C 用）和文字版（方案 A 用）。默认显示文字版 */
+.mast .title-img { display: none; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;

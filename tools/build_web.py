@@ -32,7 +32,7 @@ MARK = ".genre-probe-dist"   # dist 里有这个文件才会被整个清掉，�
 STATIC_FILES = ["base.css", "skin-a.css", "skin-c.css", "stage-a.js", "stage-c2d.js", "stage-c.js",
                 "stage-tracks.js", "app.js",
                 # 标志和图标（tools/make_icons.py 从 brand/noxprism-logo.png 生成）
-                "mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.jpg"]
+                "mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "title.webp", "og-image.jpg"]
 WEB_FILES = ["analyzer.js", "analyzer-worker.js", "rhythm-worker.js", "site.js"]
 MODEL_FILES = ["discogs-effnet.onnx", "discogs400-labels.json", "house_sub_head.json", "musicnn-mel.json"]
 

@@ -8,7 +8,8 @@
     favicon.svg           浏览器标签上的小图标（矢量，深色圆角底）
     favicon.ico           同上的 16/32/48 像素位图版，给不认 SVG 图标的浏览器
     apple-touch-icon.png  iPhone 添加到主屏幕时的图标（180×180，裁原图）
-    og-image.jpg          分享链接时的预览图（1200×630，裁原图）
+    title.webp            网页左上角的标题（横排：棱镜 + 夜棱镜，透明底）
+    og-image.jpg          分享链接时的预览图（1200×630，竖排中英文标志）
 
 用法（Windows 的 Python，需要 Pillow）：
     python tools/make_icons.py
@@ -21,12 +22,13 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent.parent
 SRC = HERE / "brand" / "noxprism-logo.png"
+LOCKUPS = HERE / "brand" / "lockups"   # 带名字的各种排法（透明底，英文名连写 NOXPRISM）
 OUT = HERE / "static"
 
 # 构图（原图坐标）：三棱镜正面是三角形，右边一个窄侧面；一束光从左边射入，在镜里弯一下，从右边射出
 APEX, LEFT, RIGHT, BACK = (627, 383), (375, 823), (848, 823), (903, 770)
 HIT_IN, HIT_OUT = (444, 703), (749, 625)        # 光束打在左、右两条边上的点
-BEND = ((530, 706), (660, 690))                 # 镜里那段弧线（三次贝塞尔的两个控制点）
+BEND = ((565, 765), (676, 727))                 # 镜里那段向下兜的弧线（三次贝塞尔的两个控制点，按原图描出来的）
 SLOPE_IN, SLOPE_OUT = -0.1566, -0.1996          # 入射、出射光线的斜率
 
 FG, BEAM_END, BG = "#EEF3FF", "#8EC5FF", "#070B18"
@@ -101,8 +103,21 @@ def main() -> None:
 
     logo = Image.open(SRC).convert("RGB")
     logo.crop((290, 253, 990, 953)).resize((180, 180), Image.LANCZOS).save(OUT / "apple-touch-icon.png", optimize=True)
-    logo.crop((0, 290, 1254, 948)).resize((1200, 630), Image.LANCZOS).save(OUT / "og-image.jpg", quality=85, optimize=True)
-    for f in ("mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "og-image.jpg"):
+
+    # 网页标题：横排的“棱镜 + 夜棱镜”，裁掉四周的透明边。手机上显示 72 像素高，存 3 倍（216）才清楚；
+    # 改了高度要同步改 static/index.html 里 title.webp 的 width、height
+    title = Image.open(LOCKUPS / "noxprism-horizontal-zh.png").convert("RGBA")
+    title = title.crop(title.getchannel("A").getbbox())
+    title.resize((round(title.width * 216 / title.height), 216), Image.LANCZOS).save(OUT / "title.webp", quality=88, method=6)
+
+    # 分享预览图：竖排的中英文标志，放在深色底的正中
+    og = Image.new("RGBA", (1200, 630), BG)
+    lock = Image.open(LOCKUPS / "noxprism-vertical-bilingual.png").convert("RGBA")
+    lock = lock.crop(lock.getchannel("A").getbbox())
+    lock = lock.resize((round(lock.width * 470 / lock.height), 470), Image.LANCZOS)
+    og.alpha_composite(lock, ((1200 - lock.width) // 2, (630 - lock.height) // 2))
+    og.convert("RGB").save(OUT / "og-image.jpg", quality=85, optimize=True)
+    for f in ("mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "title.webp", "og-image.jpg"):
         print(f"static/{f}  {(OUT / f).stat().st_size / 1024:.1f} KB")
 
 

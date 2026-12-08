@@ -5,3 +5,5 @@
 __pycache__/
 *.pyc
 server.log
+# 标志的设计稿：只留在本地
+brand/*-draft.png

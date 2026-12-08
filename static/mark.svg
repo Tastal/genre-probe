@@ -9,5 +9,5 @@
   </defs>
   <polyline points="627,383 903,770 848,823" fill="none" stroke="#EEF3FF" stroke-opacity=".55" stroke-width="12" stroke-linejoin="round"/>
   <polygon points="627,383 375,823 848,823" fill="none" stroke="#EEF3FF" stroke-width="20"/>
-  <path d="M340,719.3 L444,703 C530,706 660,690 749,625 L940,586.9" fill="none" stroke="url(#beam)" stroke-width="12" stroke-linecap="round"/>
+  <path d="M340,719.3 L444,703 C565,765 676,727 749,625 L940,586.9" fill="none" stroke="url(#beam)" stroke-width="12" stroke-linecap="round"/>
 </svg>
