@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>页面不存在｜{{TITLE}}</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#070B18">
+<!-- 这个页面会出现在任意深度的网址下，所以图标和链接都从网站根目录写起 -->
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { block-size: 100%; }
+  body {
+    margin: 0; display: grid; place-items: center; padding: 24px;
+    background: radial-gradient(ellipse 70% 50% at 50% 42%, #121a33 0%, #070B18 70%);
+    color: #EFE7D2; text-align: center;
+    font: 400 16px/1.8 "Noto Serif SC", "Songti SC", "SimSun", serif;
+  }
+  main { display: grid; justify-items: center; gap: 14px; }
+  img { inline-size: 88px; block-size: auto; filter: drop-shadow(0 0 14px rgb(150 190 255 / .45)); }
+  h1 { margin: 8px 0 0; font-size: 24px; font-weight: 700; letter-spacing: .2em; text-indent: .2em; }
+  p { margin: 0; color: #A2A8BC; letter-spacing: .04em; }
+  a {
+    margin-block-start: 12px; display: inline-block; padding: 12px 30px; border-radius: 999px;
+    background: #EFE7D2; color: #070B18; font-weight: 700; letter-spacing: .12em; text-decoration: none;
+  }
+  a:hover { background: #F7CB5E; }
+  a:focus-visible { outline: 3px solid #F7CB5E; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/static/mark.svg" alt="" width="60" height="48">
+  <h1>这个页面不存在</h1>
+  <p>网址可能输错了，或者页面已经移走。</p>
+  <a href="/">回到{{TITLE}}</a>
+</main>
+</body>
+</html>

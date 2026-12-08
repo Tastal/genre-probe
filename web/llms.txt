@@ -1,0 +1,26 @@
+# {{TITLE}} {{TITLE_EN}}
+
+> 免费的在线电子音乐曲风分析工具。拖入一首歌，在浏览器里识别曲风、House 细分风格、BPM 和调性。音频只在访客自己的设备上分析，不会上传。
+>
+> {{TITLE_EN}} is a free in-browser tool that identifies the genre, House sub-style, BPM and musical key of electronic music. Audio is analyzed on the visitor's own device and never uploaded.
+
+## 能识别什么
+
+- 曲风大类：House、Techno、Trance、Bass（Dubstep / Trap）、Drum & Bass / Breaks、Hard Dance（Hardstyle / Hardcore）、UK Garage / Bassline、流行舞曲 / Disco、Electro / Synth、氛围 / 慢板、实验 / 其他
+- House 细分风格：Bass House、Big Room、Deep House、Future House、Future Rave、Progressive House、Slap House、Tech House
+- BPM 和调性（大调 / 小调）
+- 支持的文件：MP3、FLAC、WAV、M4A、AAC、OGG、Opus、AIFF
+
+## 怎么做到的
+
+- 曲风：Discogs-EffNet 模型（Music Technology Group, Universitat Pompeu Fabra），在 400 种 Discogs 风格标签上训练，网站把其中的电子乐风格归成上面的大类
+- House 细分风格：在 HouseX 数据集上训练的分类器
+- BPM 和调性：essentia.js
+- 模型用 ONNX Runtime Web 在浏览器里运行；第一次分析要先下载模型，之后浏览器会缓存
+- 模型许可为非商业用途，网站免费使用
+
+## 页面
+
+- [首页]({{URL}}/)：拖入或选择音频文件开始分析
+- [模型与开源许可]({{URL}}/about.html)
+- [源代码]({{SOURCE_URL}})：AGPL-3.0

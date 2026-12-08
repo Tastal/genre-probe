@@ -21,6 +21,7 @@ import json
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -41,12 +42,58 @@ MODEL_FILES = ["discogs-effnet.onnx", "discogs400-labels.json", "house_sub_head.
 HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
+THEME_COLOR = {"c": "#070B18"}   # 和方案 C 的底色一样
+# 结构化数据里列的功能（给搜索引擎和 AI 搜索看）。改了识别范围记得改这里和 web/llms.txt
+FEATURES = [
+    "识别电子音乐曲风：House、Techno、Trance、Dubstep / Trap、Drum & Bass、Hardstyle、UK Garage、Disco、氛围等大类",
+    "House 细分风格：Deep House、Tech House、Progressive House、Future House、Bass House 等",
+    "检测 BPM 和调性",
+    "在浏览器里分析，音频不上传",
+]
 ASSET_CACHE = "public, max-age=604800"   # 脚本、模型带 ?v= 版本号，换版本会重新下载
 PAGE_CACHE = "no-cache"
 
 
 def fail(msg: str) -> None:
     sys.exit(f"打包失败：{msg}")
+
+
+def site_url(cfg: dict) -> str:
+    """web/site.json 里的网址，去掉末尾的 /；没填就是空字符串。"""
+    url = (cfg.get("site_url") or "").strip().rstrip("/")
+    if url and not re.fullmatch(r"https://[\w.-]+", url):
+        fail('web/site.json 里 site_url 应该是 "https://域名" 的样子，后面不带路径')
+    return url
+
+
+def site_name(cfg: dict) -> str:
+    return f'{cfg["title"]} {cfg["title_en"]}' if cfg.get("title_en") else cfg["title"]
+
+
+def json_ld(cfg: dict, url: str) -> str:
+    """告诉搜索引擎和 AI 搜索：这是一个免费的在线工具，能做什么。"""
+    data = {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": cfg["title"],
+        "alternateName": cfg.get("title_en") or None,
+        "url": f"{url}/",
+        "description": cfg["description"],
+        "image": f"{url}/static/og-image.jpg",
+        "inLanguage": "zh-CN",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "任何带现代浏览器的设备",
+        "browserRequirements": "需要 JavaScript 和 WebAssembly",
+        "isAccessibleForFree": True,
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "featureList": FEATURES,
+    }
+    src = (cfg.get("source_url") or "").strip()
+    if src:
+        data["sameAs"] = [src]
+    data = {k: val for k, val in data.items() if val is not None}
+    # 放在 <script> 里，< 要转义，免得内容里出现 </script> 提前结束标签
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
 def must_sub(pattern: str, repl: str, text: str, what: str, flags: int = 0, count: int = 0) -> str:
@@ -68,25 +115,31 @@ def build_index(cfg: dict, v: str) -> str:
     attrs = f'lang="zh-CN" data-mode="web" data-cstyle="{html.escape(cfg["cstyle"])}"'
     s = must_sub(r'<html lang="zh-CN">', f"<html {attrs}>", s, "<html> 标签")
     page_title = cfg.get("page_title") or cfg["title"]
-    head = (f'<title>{html.escape(page_title)}</title>\n'
-            f'<meta name="description" content="{html.escape(cfg["description"])}">')
-    # 分享链接时的标题、简介和预览图。预览图要写完整网址，所以填了网址（site_url）才加
-    url = (cfg.get("site_url") or "").strip().rstrip("/")
-    if url:
-        if not re.fullmatch(r"https://[\w.-]+", url):
-            fail('web/site.json 里 site_url 应该是 "https://域名" 的样子，后面不带路径')
-        e = html.escape
-        head += (f'\n<link rel="canonical" href="{e(url)}/">\n'
-                 f'<meta property="og:type" content="website">\n'
-                 f'<meta property="og:url" content="{e(url)}/">\n'
-                 f'<meta property="og:title" content="{e(page_title)}">\n'
-                 f'<meta property="og:description" content="{e(cfg["description"])}">\n'
-                 f'<meta property="og:image" content="{e(url)}/static/og-image.jpg">')
-    s = must_sub(r"<title>.*?</title>", lambda m: head, s, "<title>")
-
     skin = cfg["skin"]
     if skin not in ("a", "c"):
         fail('web/site.json 里 skin 只能是 "a" 或 "c"')
+    head = (f'<title>{html.escape(page_title)}</title>\n'
+            f'<meta name="description" content="{html.escape(cfg["description"])}">')
+    if skin in THEME_COLOR:   # 手机浏览器的地址栏、状态栏跟页面同色
+        head += f'\n<meta name="theme-color" content="{THEME_COLOR[skin]}">'
+    # 分享链接时的标题、简介和预览图，以及给搜索引擎看的结构化数据。都要写完整网址，所以填了网址（site_url）才加
+    url = site_url(cfg)
+    if url:
+        e = html.escape
+        head += (f'\n<link rel="canonical" href="{e(url)}/">\n'
+                 f'<meta property="og:type" content="website">\n'
+                 f'<meta property="og:site_name" content="{e(site_name(cfg))}">\n'
+                 f'<meta property="og:locale" content="zh_CN">\n'
+                 f'<meta property="og:url" content="{e(url)}/">\n'
+                 f'<meta property="og:title" content="{e(page_title)}">\n'
+                 f'<meta property="og:description" content="{e(cfg["description"])}">\n'
+                 f'<meta property="og:image" content="{e(url)}/static/og-image.jpg">\n'
+                 f'<meta property="og:image:width" content="1200">\n'
+                 f'<meta property="og:image:height" content="630">\n'
+                 f'<meta name="twitter:card" content="summary_large_image">\n'
+                 f'<script type="application/ld+json">{json_ld(cfg, url)}</script>')
+    s = must_sub(r"<title>.*?</title>", lambda m: head, s, "<title>")
+
     if cfg.get("keep_switch"):
         init = (f'try {{ document.documentElement.dataset.skin = localStorage.getItem("gpSkin") || "{skin}"; }}\n'
                 f'  catch {{ document.documentElement.dataset.skin = "{skin}"; }}')
@@ -131,7 +184,36 @@ def build_about(cfg: dict) -> str:
     src = (cfg.get("source_url") or "").strip()
     source = (f'\n  <h2>本站源代码</h2>\n  <p><a href="{html.escape(src)}">{html.escape(src)}</a></p>\n'
               if src else "")
-    return s.replace("{{TITLE}}", html.escape(cfg["title"])).replace("{{SOURCE}}", source)
+    desc = f'{cfg["title"]}用到的曲风识别模型、开源软件和各自的许可。'
+    head = f'<meta name="description" content="{html.escape(desc)}">'
+    if THEME_COLOR.get(cfg["skin"]):
+        head += f'\n<meta name="theme-color" content="{THEME_COLOR[cfg["skin"]]}">'
+    url = site_url(cfg)
+    if url:
+        head += f'\n<link rel="canonical" href="{html.escape(url)}/about.html">'
+    return (s.replace("{{TITLE}}", html.escape(cfg["title"])).replace("{{HEAD}}", head)
+            .replace("{{SOURCE}}", source))
+
+
+def seo_files(cfg: dict, dist: Path) -> None:
+    """找不到页面时的 404 页；填了网址的话，再加搜索引擎和 AI 爬虫要读的 robots.txt、sitemap.xml、llms.txt。"""
+    url = site_url(cfg)
+    fill = lambda s: (s.replace("{{TITLE}}", html.escape(cfg["title"]))
+                      .replace("{{TITLE_EN}}", html.escape(cfg.get("title_en") or ""))
+                      .replace("{{URL}}", url or "")
+                      .replace("{{SOURCE_URL}}", (cfg.get("source_url") or "").strip()))
+    (dist / "404.html").write_text(fill((WEB / "404.html").read_text(encoding="utf-8")), encoding="utf-8")
+    if not url:
+        return
+    (dist / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {url}/sitemap.xml\n", encoding="utf-8")
+    today = time.strftime("%Y-%m-%d")
+    pages = [("/", "1.0"), ("/about.html", "0.3")]
+    urls = "".join(f"  <url><loc>{url}{p}</loc><lastmod>{today}</lastmod><priority>{pr}</priority></url>\n"
+                   for p, pr in pages)
+    (dist / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+                                      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                      f"{urls}</urlset>\n", encoding="utf-8")
+    (dist / "llms.txt").write_text(fill((WEB / "llms.txt").read_text(encoding="utf-8")), encoding="utf-8")
 
 
 def headers_files(dist: Path) -> None:
@@ -183,6 +265,7 @@ def main() -> None:
 
     (DIST / "index.html").write_text(build_index(cfg, v), encoding="utf-8")
     (DIST / "about.html").write_text(build_about(cfg), encoding="utf-8")
+    seo_files(cfg, DIST)
     headers_files(DIST)
 
     total = sum(p.stat().st_size for p in DIST.rglob("*") if p.is_file())

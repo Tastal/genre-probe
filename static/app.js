@@ -1439,7 +1439,8 @@
       queue.push({ file, card });
       pump();
     }
-    document.querySelector(".hero-actions").scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
+    // 滚到播放条（能整页滚动的布局才会动）：播放键、按钮和下面的结果都在眼前
+    document.getElementById("player-ui").scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
   }
 
   const input = document.getElementById("file");

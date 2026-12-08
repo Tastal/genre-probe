@@ -16,9 +16,35 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 
+  // 页面上的 .ring-box 是一个看不见的方框，CSS 决定它在哪、多大，方案 C 的星系就画进这个方框（2D、3D 两种画面共用）。
+  // 返回方框在画布里的位置（画布像素），没有方框就返回 null（画面铺满整个画布）。
+  // 方框是 fixed / sticky 时画面跟着它走；普通方框则按页面滚到最顶时的位置算，页面滚动时星系留在原处不动。
+  // 顺便算出分析结果盖住了星系多少（0–1），写到 --ring-cover 上，CSS 可以用它把星系调暗
+  GP.ringBox = (canvas, w, h) => {
+    const box = document.querySelector(".ring-box");
+    if (!box) return null;
+    const b = box.getBoundingClientRect();
+    if (b.width < 8 || b.height < 8) return null;
+    const c = canvas.getBoundingClientRect();
+    if (!c.width || !c.height) return null;
+    const pos = getComputedStyle(box).position, stick = pos === "fixed" || pos === "sticky";
+    const top = stick ? b.top : b.top + window.scrollY;
+    const res = document.getElementById("results");
+    let cover = 0;
+    if (res && res.firstElementChild) {
+      const ringBottom = top + b.height * 0.85;   // 画面固定在窗口里，所以页面坐标的 top 也就是它在窗口里的位置
+      cover = Math.min(1, Math.max(0, (ringBottom - res.getBoundingClientRect().top) / (b.height * 0.7)));
+    }
+    const root = document.documentElement, prev = +root.style.getPropertyValue("--ring-cover") || 0;
+    if (Math.abs(prev - cover) > 0.01 || (cover === 0 && prev !== 0)) root.style.setProperty("--ring-cover", cover.toFixed(3));
+    const sx = w / c.width, sy = h / c.height;
+    return { x: (b.left - c.left) * sx, y: (top - c.top) * sy, w: b.width * sx, h: b.height * sy };
+  };
+
   GP.stages.c2d = class StageC2D {
     constructor(canvas, seed) {
       this.g = canvas.getContext("2d");
+      this.canvas = canvas;
       const r = rng(seed || 1);
       this.ripples = [];
       this.lastStep = -1;
@@ -33,7 +59,9 @@
       g.shadowBlur = 0;
       g.clearRect(0, 0, w, h);
       const by = Object.fromEntries(f.stems.map(s => [s.name, s]));
-      const cx = w / 2, cy = h / 2, RM = Math.min(w, h) * 0.41;
+      const bx = GP.ringBox(this.canvas, w, h);
+      const cx = bx ? bx.x + bx.w / 2 : w / 2, cy = bx ? bx.y + bx.h / 2 : h / 2;
+      const RM = bx ? Math.min(bx.w, bx.h) / 2 / 1.2 : Math.min(w, h) * 0.41;
       const phase = f.phase, playing = f.playing && phase != null;
 
       // 星点

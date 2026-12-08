@@ -195,13 +195,14 @@
   .spec .sub { font-size: 13px; color: var(--muted); }
   .block h3 { margin-block: 14px 4px; font-size: 13px; font-weight: 400; letter-spacing: .2em; color: var(--muted); }
   .strip { display: none; }
-  /* 名字那一列按两组里最长的名字定宽（Melodic House & Techno 也不折行）；
+  /* 名字那一列按两组里最长的名字定宽（放得下时 Melodic House & Techno 也不折行）；
      曲风、细分风格两组一层层用 subgrid 共用同一套列，条形图都从同一处起 */
-  .col-side { display: grid; grid-template-columns: max-content minmax(40px, 1fr) 48px; column-gap: 14px; }
+  /* 栏太窄放不下时（手机、iPad 横屏的结果栏），名字那一列可以收窄、折行，不把条形图挤出去 */
+  .col-side { display: grid; grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) 48px; column-gap: 14px; }
   .col-side > .block, .col-side .rows { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
   .col-side .block h3 { grid-column: 1 / -1; }
   .row { grid-column: 1 / -1; grid-template-columns: subgrid; padding-block: 3px; font-size: 14px; }
-  .row .name { white-space: nowrap; }
+  .row .name { white-space: normal; }
   .row .track { block-size: 1px; background: var(--rule); }
   .row .fill { block-size: 3px; translate: 0 -1px; background: var(--fg); border-radius: 2px; }
   .styles .row .fill { background: var(--accent); }
@@ -218,16 +219,24 @@
   &[data-drop] .mast h1 { text-shadow: 0 0 calc(14px + var(--kick, 0) * 50px) rgb(255 122 92 / .9); }
   &[data-drop] .mast .title-img { filter: drop-shadow(0 0 calc(6px + var(--kick, 0) * 24px) rgb(255 122 92 / .75)); }
 
-  /* 宽屏：不滚动，左边是标题和控制，右边是分析结果，中间留给星系 */
-  @media (min-width: 1100px) and (min-height: 620px) {
+  /* 星系画在 .ring-box 这个看不见的方框里（stage-c.js 按方框的位置和大小摆镜头），下面三种布局各自决定方框放哪 */
+  .ring-box { pointer-events: none; }
+
+  /* ---------- 宽窗口（电脑、iPad 横屏）：不滚动，左边标题和控制，右边分析结果，中间是星系 ---------- */
+  @media (min-width: 900px) and (min-height: 560px) and (min-aspect-ratio: 5 / 4) {
+    --side: clamp(280px, 26vw, 460px);
+    --pad-x: clamp(24px, 2.2vw, 48px);
     body { overflow: hidden; }
     .page {
-      display: grid; block-size: 100dvh; padding: 26px 30px 20px;
-      grid-template-columns: minmax(300px, 380px) 1fr minmax(300px, 380px);
-      grid-template-rows: auto 1fr auto auto; gap: 14px 24px;
+      display: grid; block-size: 100dvh;
+      padding: clamp(20px, 2vw, 40px) var(--pad-x) clamp(16px, 1.5vw, 28px);
+      grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+      grid-template-rows: auto 1fr auto auto; gap: 14px clamp(24px, 2vw, 40px);
     }
     .hero { display: contents; }
     .mast { grid-area: 1 / 1; }
+    /* 星系在中间，左右稍微伸进两栏底下 */
+    .ring-box { grid-area: 1 / 1 / 5 / 4; margin-inline: calc(var(--side) * .62); margin-block: 6dvh 10dvh; }
     .stage-wrap { grid-area: 2 / 1; align-self: end; }
     #player-ui { grid-area: 3 / 1; margin: 0; }
     /* 细分层全展开时控制面板会变高；窗口矮的时候让它自己滚动，不要被裁掉 */
@@ -235,27 +244,127 @@
     .hero-actions { grid-area: 4 / 1; flex-wrap: nowrap; }
     /* 结果区自己能滚动；四周多留 48px（再用负外边距抵回去），不然暗影会被滚动区域切出直边 */
     #results {
-      grid-area: 1 / 3 / 5 / 4; align-self: center; margin: -48px -30px -48px -48px; padding: 48px 30px 48px 48px;
+      grid-area: 1 / 3 / 5 / 4; align-self: center;
+      margin: -48px calc(-1 * var(--pad-x)) -48px -48px; padding: 48px var(--pad-x) 48px 48px;
       max-block-size: calc(100dvh - 24px); overflow: auto; scrollbar-width: thin;
     }
-    .notes { grid-area: 4 / 2; align-self: end; justify-self: center; }
+    .notes { grid-area: 4 / 2; align-self: end; justify-self: center; text-align: center; }
+    /* 大屏上字跟着窗口放大，不然一大片星空里只有几行小字 */
+    .mast .title-img { block-size: clamp(72px, 6.2vw, 124px); }
+    .lede { font-size: clamp(14px, .95vw, 18px); }
+    .drop { min-block-size: clamp(56px, 3.8vw, 68px); }
+    .split-btn { block-size: clamp(56px, 3.8vw, 68px); font-size: clamp(16px, 1.05vw, 19px); }
+    .drop strong { font-size: clamp(16px, 1.05vw, 19px); }
+    .drop span { font-size: clamp(13px, .85vw, 15px); }
+    .title { font-size: clamp(15px, 1vw, 19px); }
+    .meta { font-size: clamp(16px, 1.05vw, 20px); }
+    .genre { font-size: clamp(40px, 4.2vw, 84px); }
+    .spec .value { font-size: clamp(26px, 2.1vw, 42px); }
+    .spec .label, .block h3, .notes { font-size: clamp(13px, .85vw, 16px); }
+    .row { font-size: clamp(14px, .95vw, 18px); }
+    .row .pct { font-size: clamp(17px, 1.1vw, 21px); }
   }
 
-  /* 窄屏：画布仍是固定的背景，内容从星系下面开始往下排 */
-  @media not ((min-width: 1100px) and (min-height: 620px)) {
-    .page { padding-block-start: 22px; }
+  /* ---------- 手机横屏（矮而宽）：左边一栏内容可以上下滚，右边是星系，钉住不动 ---------- */
+  @media (max-height: 559px) and (min-aspect-ratio: 3 / 2) {
+    .page {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 20px; align-content: start;
+      padding: 14px max(20px, env(safe-area-inset-right)) 20px max(20px, env(safe-area-inset-left));
+    }
+    .hero { display: contents; }
+    .page > *, .hero > * { grid-column: 1; }
+    .ring-box { grid-column: 2; grid-row: 1 / span 12; position: sticky; inset-block-start: 0; block-size: 100dvh; margin-block-start: -14px; }
+    .mast .title-img { block-size: 54px; }
+    .lede { font-size: 13px; }
+    .hero-actions { margin-block-start: 14px; }
+    #player-ui:not(:empty) { margin-block-start: 10px; }
+    #results { margin-block-start: 16px; }
+    .notes { margin-block-start: 18px; }
+  }
+
+  /* ---------- 竖屏（手机、iPad 竖屏）和窄窗口 ---------- */
+  @media not (((min-width: 900px) and (min-height: 560px) and (min-aspect-ratio: 5 / 4)) or ((max-height: 559px) and (min-aspect-ratio: 3 / 2))) {
+    .page { padding: max(16px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); }
     .mast { text-align: center; }
     /* 字距会在最后一个字后面也留一段空，居中时整体偏左；首行缩进同样的量抵回来 */
     .mast h1 { text-indent: .36em; }
-    .mast .title-img { margin-inline: auto; }
-    .lede { margin-inline: auto; }
-    .stage-wrap { margin-block-start: min(64vh, 110vw); }
-    /* 手机竖屏：画面已经往上挪了（stage-c.js），播放条紧跟在环的下面 */
-    @media (max-aspect-ratio: 3 / 5) { .stage-wrap { margin-block-start: min(38vh, 84vw); } }
+    .mast .title-img { margin-inline: auto; block-size: clamp(64px, 11vw, 104px); }
+    .lede { margin-inline: auto; font-size: clamp(14px, 2vw, 17px); }
     .caption { justify-content: center; }
-    .hero-actions { margin-block-start: 12px; justify-content: center; }
-    #results { margin-block-start: 16px; }
-    .notes { margin-block-start: 20px; text-align: center; }
+    .hero-actions { justify-content: center; }
+    #results { inline-size: min(100%, 680px); margin-inline: auto; }
+    /* 页脚两句并成一行 */
+    .notes { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.2em; text-align: center; }
+    /* 平板竖屏：字号放大一档 */
+    @media (min-width: 700px) {
+      .drop { min-block-size: 64px; padding-inline: 34px; }
+      .drop strong { font-size: 18px; } .drop span { font-size: 14px; }
+      .split-btn { block-size: 64px; font-size: 18px; }
+      .title { font-size: 17px; } .meta { font-size: 18px; }
+      .genre { font-size: clamp(56px, 8vw, 80px); }
+      .spec .value { font-size: 38px; }
+      .spec .label, .block h3 { font-size: 14px; }
+      .row { font-size: 16px; } .row .pct { font-size: 19px; }
+    }
+    @media (max-width: 400px) { .col-side { column-gap: 10px; } }
+
+    /* 一屏放下，不滚动。星系在上面；有了结果，星系让出下半屏，结果在下面自己滚动。
+       屏幕太矮（小手机、横着的小窗口）一屏放不下，用下面的整页滚动 */
+    @media (min-height: 600px) {
+      /* 本地版分轨后的混音台控件多：太高时自己滚动，不把结果挤没 */
+      #player-ui .player { max-block-size: 38dvh; overflow-y: auto; }
+      body { overflow: hidden; }
+      .page {
+        display: grid; block-size: 100dvh; grid-template-columns: minmax(0, 1fr);
+        /* 标题 / 星系 / 字幕 / 播放 / 按钮 / 结果 / 页脚 */
+        grid-template-rows: auto minmax(0, 1fr) auto auto auto 0 auto;
+      }
+      .hero { display: contents; }
+      .mast { grid-row: 1; } .ring-box { grid-row: 2; } .stage-wrap { grid-row: 3; }
+      #player-ui { grid-row: 4; } .hero-actions { grid-row: 5; margin-block-start: 14px; }
+      #results { grid-row: 6; margin: 0; }
+      .notes { grid-row: 7; margin-block-start: 12px; font-size: 12px; }
+      .page:has(#results > *) {
+        grid-template-rows: auto minmax(0, 34dvh) auto auto auto minmax(0, 1fr) auto;
+        .lede { display: none; }
+        .mast .title-img { block-size: clamp(48px, 8vw, 72px); }
+        #player-ui:not(:empty) { margin-block-start: 6px; }
+        .hero-actions { margin-block-start: 8px; }
+        /* 结果区自己滚动，顶上一小段渐隐，滚上去的字像沉进星空里 */
+        #results {
+          margin-block-start: 6px; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+          mask-image: linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 14px), transparent);
+        }
+        .sheet { box-shadow: none; background: none; padding-inline: 4px; }
+        /* 手机上按钮收紧一点，给结果多留几行 */
+        @media (max-width: 699px) {
+          grid-template-rows: auto minmax(0, 31dvh) auto auto auto minmax(0, 1fr) auto;
+          .drop, .split-btn { min-block-size: 48px; block-size: 48px; }
+          .drop span { display: none; }
+          .play { inline-size: 52px; block-size: 52px; }
+        }
+      }
+      /* 平板竖屏有了结果：星系占上面四成，结果分左右两栏（左边曲风和速度调性，右边各风格的比例），一屏看完 */
+      @media (min-width: 700px) {
+        .page:has(#results > *) {
+          grid-template-rows: auto minmax(0, 38dvh) auto auto auto minmax(0, 1fr) auto;
+          #player-ui, #results { inline-size: min(100%, 720px); margin-inline: auto; }
+          .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 36px; align-items: start; }
+          .body .col-side .block:first-child h3 { margin-block-start: 10px; }
+        }
+      }
+    }
+
+    /* 矮屏幕：整页往下滚，星系是固定在窗口里的背景；结果滚上来盖住星系时，星系渐渐变暗 */
+    @media (max-height: 599px) {
+      .page { display: flex; flex-direction: column; min-block-size: 100svh; }
+      .hero { display: flex; flex-direction: column; flex: 1 0 auto; }
+      .ring-box { flex: 1 0 clamp(min(96vw, 46svh), calc(100svh - 19rem), 70svh); }
+      .hero-actions { margin-block-start: 14px; }
+      #results { margin-block-start: 22px; }
+      .notes { margin-block-start: 22px; }
+      .stage canvas { opacity: calc(1 - .65 * var(--ring-cover, 0)); transition: opacity .25s; }
+    }
   }
 }
 @keyframes c-rise { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: blur(0); } }

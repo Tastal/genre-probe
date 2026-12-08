@@ -128,6 +128,15 @@
       this.wasDropped = false;
       this.fresh = true;
       this.frame = null;
+      this.canvas = canvas;
+      // 星系放在页面的 .ring-box 方框里（见 GP.ringBox）。布局一变就平滑地挪过去；页面滚动、窗口变化时要重画
+      this.fr = null;
+      this.onLayout = () => this.poke();
+      window.addEventListener("scroll", this.onLayout, { passive: true });
+      window.addEventListener("resize", this.onLayout);
+      // 方框自己变大变小（比如出了结果、星系让出下半屏）时窗口没变，也要重画
+      const box = document.querySelector(".ring-box");
+      if (box) { this.boxRO = new ResizeObserver(this.onLayout); this.boxRO.observe(box); }
 
       // 鼠标拖动旋转、滚轮缩放（浮窗和按钮上的操作不算）
       this.drag = null;
@@ -142,6 +151,7 @@
         this.pitch = clamp(this.pitch + (e.clientY - this.drag.y) * 0.005, -0.4, 1.5);
         this.drag = { x: e.clientX, y: e.clientY };
         this.userT = performance.now() / 1000;
+        this.tilted = true;   // 拖过以后，镜头的俯仰角听用户的，不再跟着布局变
         this.poke();
       };
       this.onUp = () => { this.drag = null; document.documentElement.style.cursor = ""; };
@@ -157,6 +167,52 @@
       window.addEventListener("wheel", this.onWheel, { passive: true });
     }
 
+    // 把最外圈的环放进 .ring-box 方框：算出镜头要退多远（k，乘在默认距离上）、画面要平移多少（sx、sy，裁剪空间单位）、
+    // 镜头俯仰角（竖长的方框从更上方看，环显得更圆，能把方框填满）。没有方框返回 null
+    framing(w, h, dt, calm) {
+      const bx = GP.ringBox(this.canvas, w, h);
+      if (!bx) { this.fr = null; return null; }
+      // 扁的方框保持原来的低角度（更有纵深）；方框比 0.7 更高时才慢慢抬高镜头
+      const pitch = 0.5 + 0.38 * clamp((bx.h / bx.w - 0.7) / 0.6, 0, 1);
+      const key = [Math.round(bx.w), Math.round(bx.h), w, h, pitch.toFixed(3), this.variant].join();
+      if (key !== this.fitKey) { this.fitKey = key; this.fit = this.fitFor(bx, w, h, pitch); }
+      const cx = ((bx.x + bx.w / 2) / w) * 2 - 1, cy = 1 - ((bx.y + bx.h / 2) / h) * 2;
+      const goal = { k: this.fit.k, sx: cx - this.fit.ox, sy: cy - this.fit.oy, pitch };
+      const fr = this.fr;
+      if (!fr || calm) { this.fr = goal; return goal; }
+      const a = 1 - Math.exp(-Math.max(dt, 1 / 60) * 5);
+      let moving = false;
+      for (const k of ["k", "sx", "sy", "pitch"]) {
+        fr[k] += (goal[k] - fr[k]) * a;
+        if (Math.abs(goal[k] - fr[k]) > 0.002) moving = true; else fr[k] = goal[k];
+      }
+      if (moving) this.poke();   // 没在播放时也要接着画，直到挪到位
+      return fr;
+    }
+    fitFor(bx, w, h, pitch) {
+      const R = this.variant === "3" ? 1.35 : 1.1;   // 最外圈环的半径约 1，加上起伏留点余量
+      const bw = (bx.w / w) * 2, bh = (bx.h / h) * 2;
+      let k = 1, ox = 0, oy = 0;
+      for (let it = 0; it < 6; it++) {
+        const d = 3.6 * k;
+        const m = viewProj([0, d * Math.sin(pitch), d * Math.cos(pitch)], [0, 0.06, 0], 0.74, w / h);
+        let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+        for (let i = 0; i < 48; i++) {
+          const th = (i / 48) * TAU, x = Math.cos(th) * R, z = Math.sin(th) * R;
+          for (const y of [-0.12, 0.18]) {
+            const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+            const px = (m[0] * x + m[4] * y + m[8] * z + m[12]) / cw, py = (m[1] * x + m[5] * y + m[9] * z + m[13]) / cw;
+            x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+          }
+        }
+        ox = (x0 + x1) / 2; oy = (y0 + y1) / 2;
+        const ratio = Math.max((x1 - x0) / bw, (y1 - y0) / bh);
+        if (Math.abs(ratio - 1) < 0.005) break;
+        k *= ratio;
+      }
+      return { k, ox, oy };
+    }
+
     // 没在播放时改了视角，需要自己重画一帧
     poke() {
       if ((this.frame && this.frame.playing) || this.pending) return;
@@ -169,6 +225,9 @@
       window.removeEventListener("pointerup", this.onUp);
       window.removeEventListener("pointercancel", this.onUp);
       window.removeEventListener("wheel", this.onWheel);
+      window.removeEventListener("scroll", this.onLayout);
+      window.removeEventListener("resize", this.onLayout);
+      if (this.boxRO) this.boxRO.disconnect();
       cancelAnimationFrame(this.pending);
       document.documentElement.style.cursor = "";
       const lose = this.gl.getExtension("WEBGL_lose_context");
@@ -329,14 +388,20 @@
 
       // 镜头：播放时自己慢慢转，层数越多转得越快；拖动之后先停一会儿
       if ((playing || idle) && !calm && !this.drag && t - this.userT > 2.5) this.yaw += dt * (idle ? 0.05 : 0.04 + 0.1 * I);
-      // 竖屏（手机）时镜头往后退，让最外圈的环左右都能放下，不被窗口切掉
-      const fit = Math.max(1, 0.85 / (w / h));
+      // 镜头：有 .ring-box 方框就把环放进方框；没有的话（本地版的旧页面）竖屏时往后退，让最外圈的环左右都能放下
+      const fr = this.framing(w, h, dt, calm);
+      if (fr && !this.tilted) this.pitch = fr.pitch;
+      const fit = fr ? fr.k : Math.max(1, 0.85 / (w / h));
       const dist = this.dist * fit - (calm ? 0 : 0.55 * this.punch + 0.04 * kick * I);
       const cp = Math.cos(this.pitch), eye = [dist * cp * Math.sin(this.yaw), dist * Math.sin(this.pitch), dist * cp * Math.cos(this.yaw)];
       const fov = 0.74, mvp = viewProj(eye, [0, 0.06, 0], fov, w / h);
-      // 竖屏时把整幅画面往上挪（最多挪到离顶部约 36% 的高度），下面留给播放和结果，第一屏不空一大块
-      const raise = 0.28 * Math.min(1, Math.max(0, (0.85 - w / h) / 0.4));
-      if (raise) for (let c = 0; c < 4; c++) mvp[c * 4 + 1] += raise * mvp[c * 4 + 3];
+      if (fr) {
+        for (let c = 0; c < 4; c++) { mvp[c * 4] += fr.sx * mvp[c * 4 + 3]; mvp[c * 4 + 1] += fr.sy * mvp[c * 4 + 3]; }
+      } else {
+        // 竖屏时把整幅画面往上挪，下面留给播放和结果
+        const raise = 0.28 * Math.min(1, Math.max(0, (0.85 - w / h) / 0.4));
+        if (raise) for (let c = 0; c < 4; c++) mvp[c * 4 + 1] += raise * mvp[c * 4 + 3];
+      }
 
       this.tn = 0; this.ln = 0; this.pn = 0;
       const radius = i => (V === "3" ? 0.46 + 0.25 * i : 0.34 + 0.22 * i);
