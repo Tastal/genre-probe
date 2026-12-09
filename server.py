@@ -41,7 +41,7 @@ STATIC_FILES = {
     "app.js": _JS, "stage-a.js": _JS, "stage-c.js": _JS, "stage-c2d.js": _JS, "stage-tracks.js": _JS,
     "index.v2.html": "text/html; charset=utf-8",
     "mark.svg": "image/svg+xml", "favicon.svg": "image/svg+xml", "favicon.ico": "image/x-icon",
-    "apple-touch-icon.png": "image/png", "og-image.jpg": "image/jpeg", "title.webp": "image/webp",
+    "apple-touch-icon.png": "image/png", "og-image.jpg": "image/jpeg", "wordmark.webp": "image/webp",
 }
 STEM_URL = re.compile(r"^/api/tracks/([0-9a-f]{16})/((?:drums|bass|other|vocals)(?:\.[a-z]{1,12})?)\.flac$")
 
@@ -290,7 +290,7 @@ def _open_browser(url: str) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="曲风探针 本地网页服务")
+    ap = argparse.ArgumentParser(description="夜棱镜 本地网页服务")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--open", action="store_true", help="启动后自动打开浏览器")
     args = ap.parse_args()
@@ -301,7 +301,7 @@ def main() -> None:
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError:
-        print(f"端口 {args.port} 已被占用，可能曲风探针已经在运行。直接打开 {url}")
+        print(f"端口 {args.port} 已被占用，可能夜棱镜已经在运行。直接打开 {url}")
         if args.open:
             _open_browser(url)
         sys.exit(0)
@@ -314,7 +314,7 @@ def main() -> None:
     A._get_models()
     # 拆轨模型在后台预加载，第一次点“拆轨”时就不用等
     threading.Thread(target=lambda: _separate().warm_up(), daemon=True).start()
-    print(f"曲风探针已启动：{url}", flush=True)
+    print(f"夜棱镜已启动：{url}", flush=True)
     print("关掉这个窗口即可退出。\n", flush=True)
     if args.open:
         threading.Timer(0.3, _open_browser, args=(url,)).start()

@@ -9,6 +9,7 @@
     favicon.ico           同上的 16/32/48 像素位图版，给不认 SVG 图标的浏览器
     apple-touch-icon.png  iPhone 添加到主屏幕时的图标（180×180，裁原图）
     wordmark.webp         网页左上角标题里的“夜棱镜”字样（棱镜图形用 mark.svg）
+    brand/noxprism-app.ico 本地版桌面快捷方式的图标（16–256 像素）
     og-image.jpg          分享链接时的预览图（1200×630，竖排中英文标志）
 
 用法（Windows 的 Python，需要 Pillow）：
@@ -100,6 +101,9 @@ def main() -> None:
     (OUT / "favicon.svg").write_text(svg(fav_view, edge=42, side=26, beam=30, bg=True), encoding="utf-8")
     icons = [favicon_bitmap(fav_view, 42, 26, 30, s) for s in (48, 32, 16)]
     icons[0].save(OUT / "favicon.ico", sizes=[(48, 48), (32, 32), (16, 16)], append_images=icons[1:])
+    # 本地版桌面快捷方式的图标：大尺寸用细一点的线，48 及以下和网页小图标一样粗
+    app = [favicon_bitmap(fav_view, 28, 18, 20, s) for s in (256, 128, 64)] + [favicon_bitmap(fav_view, 42, 26, 30, s) for s in (48, 32, 24, 16)]
+    app[0].save(HERE / "brand" / "noxprism-app.ico", sizes=[im.size for im in app], append_images=app[1:])
 
     logo = Image.open(SRC).convert("RGB")
     logo.crop((290, 253, 990, 953)).resize((180, 180), Image.LANCZOS).save(OUT / "apple-touch-icon.png", optimize=True)

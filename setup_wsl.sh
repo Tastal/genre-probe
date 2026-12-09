@@ -40,4 +40,4 @@ fetch config_drumsep_mdx23c.yaml "$AS/config_drumsep_mdx23c.yaml"
 fetch MDX23C-DrumSep-aufr33-jarredou.ckpt "$AS/MDX23C-DrumSep-aufr33-jarredou.ckpt"
 # 第一次用的时候程序会核对两个权重文件的校验值；这一步失败也不影响使用，只是退回四轨
 
-echo "完成。双击 启动曲风探针.vbs 启动。"
+echo "完成。双击 启动夜棱镜.vbs 启动。"

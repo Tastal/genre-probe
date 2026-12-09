@@ -1,6 +1,6 @@
 # 夜棱镜 Noxprism
 
-（原名曲风探针。本地版的启动脚本还沿用旧名。）
+（原名曲风探针。）
 
 拖入一首电音，给出：大曲风占比、细分风格分数、BPM、调性（含 Camelot 调号）。
 再点 **“分轨”**，把歌拆成 鼓 / 贝斯 / 其他 / 人声 四轨，演示它是怎么一层层叠起来的；
@@ -9,11 +9,11 @@
 
 ## 使用
 
-1. 双击 `启动曲风探针.vbs`，不会弹出任何窗口，十几秒后自动打开浏览器（地址 http://localhost:8765）。服务在后台一直运行，关掉网页不影响；要彻底退出，双击 `停止曲风探针.vbs`。启动失败时原因记在 `server.log`。（`start.bat` 是带命令行窗口的旧方式，排查问题时用。）
+1. 双击 `启动夜棱镜.vbs`，不会弹出任何窗口，十几秒后自动打开浏览器（地址 http://localhost:8765）。服务在后台一直运行，关掉网页不影响；要彻底退出，双击 `停止夜棱镜.vbs`。启动失败时原因记在 `server.log`。（`start.bat` 是带命令行窗口的旧方式，排查问题时用。）
 2. 把音频文件拖进页面，或点击选择（一次一首，新拖进来的替换旧的）。几秒后出曲风结果；画面下面马上出现播放键和进度条，可以直接听原曲、拖进度条。
 3. 想看分轨再点“分轨”，GPU 上一般 20–40 秒（九分钟的长歌约 1 分钟）。分轨完成时如果原曲正在放，就从同一个位置接着放（自由混音）；没在放就从头开始逐层叠加。
    原曲播放时画面也跟着动：还没有分好的四轨，就把原曲按频段当四层画（鼓的位置放整首，贝斯 = 160 Hz 以下，其他 = 160–4000 Hz，人声 = 4000 Hz 以上），节拍位置由服务器分析时给出。所以分轨前画面里的“人声”其实是高频，分轨后才是真正的四轨。
-4. 用完双击 `停止曲风探针.vbs`。
+4. 用完双击 `停止夜棱镜.vbs`。
 
 支持 MP3 / FLAC / WAV / M4A / OGG 等普通格式。网易云 `.ncm` 等加密格式无法分析。
 
@@ -91,8 +91,8 @@
 
 1. 准备模型文件（只需一次，WSL 里，需要 onnx、onnxruntime、essentia）：先从 https://essentia.upf.edu/models/feature-extractors/discogs-effnet/ 下载 `discogs-effnet-bsdynamic-1.onnx` 放进 `models/`，再运行
    `~/.venvs/genre-probe/bin/python tools/make_web_model.py`，生成到 `web/models/`。
-2. 设置在 `web/site.json`：名称（`title` 夜棱镜、`title_en` Noxprism、浏览器标签上显示的 `page_title`）、简介、网址（`site_url`，绑定域名后填 `https://域名`，填了才生成分享链接用的标题和预览图）、外观（`skin` 是 `"a"` 或 `"c"`，C 的画面是 `cstyle`；现在是 C 涟漪）、是否保留“设计方案”和“画面”切换（`keep_switch`）、百度统计 ID（`baidu_tongji`）、源代码地址（`source_url`，用了 AGPL 的 essentia.js，要公开网页源代码；现在是 https://github.com/Tastal/genre-probe ，显示在“模型与开源许可”页）。
-   标志原图是 `brand/noxprism-logo.png`，带名字的各种排法（横排、竖排，中文、英文、中英文，透明底）在 `brand/lockups/`。换了标志后运行 `python tools/make_icons.py`（需要 Pillow），重新生成 `static/` 里的网页标题图 `title.webp`（横排中文）、文字版标题旁的小标志 `mark.svg`、浏览器小图标 `favicon.svg` / `favicon.ico`、iPhone 主屏图标 `apple-touch-icon.png` 和分享预览图 `og-image.jpg`（竖排中英文）。小图标是照原图构图重画的粗线版，原图的细线缩小后看不清。
+2. 设置在 `web/site.json`：名称（`title` 夜棱镜、`title_en` Noxprism、浏览器标签上显示的 `page_title`）、简介、网址（`site_url`，绑定域名后填 `https://域名`，填了才生成分享链接用的标题和预览图）、外观（`skin` 是 `"a"` 或 `"c"`，C 的画面是 `cstyle`；现在是 C 涟漪）、是否保留“设计方案”和“画面”切换（`keep_switch`）、百度统计 ID（`baidu_tongji`）、源代码地址（`source_url`，用了 AGPL 的 essentia.js，要公开网页源代码；现在是 https://github.com/Tastal/noxprism ，显示在“模型与开源许可”页）。
+   标志原图是 `brand/noxprism-logo.png`，带名字的各种排法（横排、竖排，中文、英文、中英文，透明底）在 `brand/lockups/`。换了标志后运行 `python tools/make_icons.py`（需要 Pillow），重新生成 `static/` 里的网页标题图 `wordmark.webp`（横排中文）、文字版标题旁的小标志 `mark.svg`、浏览器小图标 `favicon.svg` / `favicon.ico`、iPhone 主屏图标 `apple-touch-icon.png` 和分享预览图 `og-image.jpg`（竖排中英文）。小图标是照原图构图重画的粗线版，原图的细线缩小后看不清。
 3. 打包：`python tools/build_web.py`（Windows 或 WSL 的 Python 都行），生成纯静态网站 `dist/`。
    改了页面上的中文以后，先运行 `python tools/make_web_fonts.py`（需要 `pip install fonttools brotli`），重新生成自带的中文字体 `web/fonts/noto-serif-sc-ui.woff2`（Noto Serif SC 里只留界面用字，约 80 KB）；不重新生成时，新加的字会退回系统字体。
 4. 本机预览：`python tools/serve_web.py`，打开 http://localhost:8790。加 `--slow 2` 模拟每秒 2 MB 的网速，看第一次加载的样子。
@@ -129,8 +129,8 @@ python tests/web_compare.py 本地.json 网页.json
 | `static/base.css`、`static/skin-{a,c}.css` | 共用结构 + 两套方案各自的样式 |
 | `static/stage-a.js`、`static/stage-c.js`、`static/stage-c2d.js` | 两套方案的画面（C 是 WebGL 3D，c2d 是不支持 WebGL 时的备用） |
 | `static/stage-tracks.js` | C 的另外四个画面：叠片、山脊、琴弦、轨道格 |
-| `brand/noxprism-logo.png`、`brand/lockups/`、`static/title.webp`、`static/mark.svg`、`static/favicon.*`、`static/apple-touch-icon.png`、`static/og-image.jpg` | 标志原图和带名字的各种排法，以及由它们生成的标题图、小标志、各尺寸图标、分享预览图（`tools/make_icons.py`） |
-| `启动曲风探针.vbs` / `停止曲风探针.vbs` | 无窗口一键启动 / 停止 |
+| `brand/noxprism-logo.png`、`brand/lockups/`、`static/wordmark.webp`、`static/mark.svg`、`static/favicon.*`、`static/apple-touch-icon.png`、`static/og-image.jpg` | 标志原图和带名字的各种排法，以及由它们生成的标题图、小标志、各尺寸图标、分享预览图（`tools/make_icons.py`） |
+| `启动夜棱镜.vbs` / `停止夜棱镜.vbs` | 无窗口一键启动 / 停止 |
 | `start.bat` / `run.sh` | 带命令行窗口的启动 / WSL 启动脚本 |
 | `setup_wsl.sh` / `requirements.txt` | 安装环境和下载模型 |
 | `models/` | （不在仓库里）Essentia 曲风模型文件；`models/stems/` 是细分轨的权重（Demucs 模型由程序自动下载到 Hugging Face 缓存） |

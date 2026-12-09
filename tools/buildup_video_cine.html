@@ -11,7 +11,7 @@
 const W = 1080, H = 1920;
 const out = document.getElementById("c").getContext("2d");
 const uiC = document.createElement("canvas"); uiC.width = W; uiC.height = H;
-const ctx = uiC.getContext("2d");                 // crisp UI, drawn over the GL frame
+let ctx = uiC.getContext("2d");                   // crisp UI, drawn over the GL frame
 const spr = document.createElement("canvas"); spr.width = W; spr.height = H;
 const sx = spr.getContext("2d");
 const IVORY = "#FBF4FF", MUTED = "#C9B8E6", DIM = "#6E5E92", GOLD = "#FFD76A";
@@ -43,6 +43,19 @@ window.init = function (data, cues, coverUrl, logoUrl) {
   D = data; C = cues;
   // "layout": "left" brings back the earlier left-aligned column (90..890) for comparison
   if (C.layout === "left") { LX = 90; X0 = 282; X1 = 890; LW = X1 - X0; PLAY_X = X0 + Math.round(0.3 * LW); SCRIM = [44, 780, 936, 1530]; COVER.x = 90; }
+  // "layout": "center" (from episode 2, 2026-12-08): the column 190..890 is centred on the frame and still clear of
+  // Douyin's buttons; tall phones crop ~56 px off each side, so 190 leaves the same margin on both sides there.
+  // The song block (cover, title) sits right above the lanes instead of at the top of the frame.
+  if (C.layout === "center") {
+    LX = 190; X0 = 326; X1 = 890; LW = X1 - X0; PLAY_X = X0 + Math.round(0.3 * LW); SCRIM = [144, 780, 936, 1530];
+    COVER.x = 190; COVER.y = (C.cover && C.cover.y) || 460;
+  }
+  // per-song lanes: colours, how a lane is drawn (hit | lvl | sus), which lanes get a pitch line
+  if (C.lane_colors) Object.assign(COLOR, C.lane_colors);
+  if (C.lane_kinds) Object.assign(KIND, C.lane_kinds);
+  if (C.hit_min) Object.assign(HIT_MIN, C.hit_min);
+  if (C.melodic) { for (const k in MELODIC) delete MELODIC[k]; C.melodic.forEach(k => { MELODIC[k] = 1; }); }
+  if (C.key_re) KEY_RE = new RegExp(C.key_re, "g");
   if (C.lanes_style === "train") PLAY_X = X0 + Math.round(0.36 * LW);
   PPS = LW / (8 * D.beat);
   BAR_T = k => D.bars[String(k)];
@@ -57,7 +70,7 @@ window.init = function (data, cues, coverUrl, logoUrl) {
   TRAIN = STYLE === "train";                                    // the board scrolls past a fixed playhead and never resets
   MSTYLE = (STYLE === "steps" || TRAIN) && ST && ST.melody ? (C.melody_style || null) : null;   // line | notes | band
   // pitch needs height: melodic lanes get 88 px, the grid lanes 60 (lanes start 8 px higher, end 12 px lower)
-  if (MSTYLE) { LANE_TOP = 830; LH = D.layers.map(L => MELODIC[L.id] && ST.melody[L.id] ? 88 : 60); }
+  if (MSTYLE) { LANE_TOP = 830; LH = D.layers.map(L => MELODIC[L.id] && ST.melody[L.id] ? 88 : ST.chords && ST.chords[L.id] ? 112 : 60); }
   // captions open under the lane they talk about ("captions": "bottom" keeps the old fixed block under the lanes);
   // the whole stack sits higher because nothing is parked below it any more
   INLINE = C.captions !== "bottom";
@@ -228,8 +241,22 @@ function drawCar(g, t, s) {
 }
 
 // ---------- header and album cover ----------
-function coverT() { return C.cover ? BAR_T(C.cover.bar) : null; }
+// "t" (seconds) overrides "bar"; "ease": "slow" fades the block in gently instead of popping it on the bar line
+function coverT() { return C.cover ? (C.cover.t != null ? C.cover.t : BAR_T(C.cover.bar)) : null; }
+// While it fades, the cover is drawn opaque on its own canvas and that canvas is faded as one piece. Fading the
+// backing and the picture separately let the violet backing show through as a tinted square (seen on a light wall).
+let COVER_CV = null, COVER_IN = false;
 function drawCoverAt(x, y, s, alpha) {
+  if ((alpha < 1 || ctx.globalAlpha < 1) && !COVER_IN) {
+    const m = 60, n = Math.ceil(s) + 2 * m;
+    if (!COVER_CV || COVER_CV.width !== n) { COVER_CV = document.createElement("canvas"); COVER_CV.width = COVER_CV.height = n; }
+    const main = ctx, off = COVER_CV.getContext("2d");
+    off.clearRect(0, 0, n, n);
+    ctx = off; COVER_IN = true;
+    try { drawCoverAt(m, m, s, 1); } finally { ctx = main; COVER_IN = false; }
+    ctx.save(); ctx.globalAlpha *= alpha; ctx.drawImage(COVER_CV, x - m, y - m); ctx.restore();
+    return;
+  }
   ctx.save(); ctx.globalAlpha *= alpha;   // multiply: the caller's ui fade must carry through
   ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
   ctx.fillStyle = "#1A0A30"; ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.fill();
@@ -264,6 +291,23 @@ function sheen(x, y, s, p) {
   ctx.fillStyle = g; ctx.fillRect(x, y, s, s); ctx.restore();
 }
 
+// Opening line (from episode 3, 2026-12-09): says what the video does, on screen from the very first frame, because
+// viewers left in seconds 2-5 of episodes 1-2. intro: { lines: [main, sub], until: seconds | "cover", style: "left" | "center", y }
+function introAlpha(t) {
+  const I = C.intro; if (!I || !I.lines) return 0;
+  const T = coverT(), end = I.until === "cover" && T != null ? T - 0.7 : (typeof I.until === "number" ? I.until : 4.0);
+  return 1 - easeInOut((t - end) / 0.6);
+}
+function introTop() { return ((C.intro && C.intro.y) || 548) - 78; }
+function drawIntro(t, ui) {
+  const A = introAlpha(t) * ui; if (A <= 0) return;
+  const I = C.intro, mid = I.style === "center", x = mid ? (LX + X1) / 2 : LX, y = I.y || 548, maxW = X1 - LX;
+  ctx.save(); ctx.globalAlpha = A; ctx.textBaseline = "alphabetic"; ctx.textAlign = mid ? "center" : "left";
+  fitFont(I.lines[0], 700, I.size || 58, maxW, LATIN); shadowText(ctx, I.lines[0], x, y, I.color || IVORY, 16);
+  if (I.lines[1]) { fitFont(I.lines[1], 500, I.size2 || 32, maxW); shadowText(ctx, I.lines[1], x, y + (I.gap || 56), I.color2 || MUTED); }
+  ctx.restore();
+}
+
 function drawHeader(t, s, ui) {
   const T = coverT();
   const outP = T != null ? easeInOut((t - T) / 0.26) : 0;
@@ -279,7 +323,32 @@ function drawHeader(t, s, ui) {
     line(1, 362, 70, y => { fitFont(C.title, 700, 62, X1 - LX, LATIN); shadowText(ctx, C.title, LX, y, IVORY, 16); });
     line(2, 414, 44, y => { ctx.font = `500 32px ${FONT}`; shadowText(ctx, C.subtitle, LX, y, MUTED); });
   }
-  if (T == null || t < T + 0.10) return;
+  if (T == null) return;
+  if (C.cover.ease === "slow") {
+    if (t < T) return;
+    const cv = C.cover, dt = t - T, a = easeInOut(dt / 1.3), mv = easeOut(dt / 1.6);
+    const sz = COVER.s * lerp(0.965, 1, mv), x = COVER.x + (COVER.s - sz) / 2, y = COVER.y + (COVER.s - sz) / 2 + 14 * (1 - mv);
+    ctx.save(); ctx.globalAlpha = ui; drawCoverAt(x, y, sz, a); ctx.restore();
+    // glow behind the cover. cover.glow: undefined = the pink of episode 1 (also shows through the cover while it fades);
+    // a colour = that colour, kept outside the cover's edge; false = none
+    if (cv.glow !== false) {
+      sx.save(); sx.globalAlpha = ui * a * 0.10;
+      if (cv.glow) { sx.beginPath(); sx.rect(0, 0, W, H); sx.roundRect(x, y, sz, sz, 10); sx.clip("evenodd"); }
+      sx.shadowColor = cv.glow || "rgba(255,80,170,1)"; sx.shadowBlur = 22; sx.fillStyle = cv.glow || "rgba(255,80,170,0.9)";
+      sx.beginPath(); sx.roundRect(x + 6, y + 6, sz - 12, sz - 12, 10); sx.fill(); sx.restore();
+    }
+    const tx = COVER.x + COVER.s + 30, maxW = X1 - tx;
+    [{ text: cv.title, font: () => fitFont(cv.title, 700, 62, maxW, LATIN), y: COVER.y + 64, color: IVORY, blur: 16 },
+     { text: cv.artist, font: () => fitFont(cv.artist, 600, 32, maxW), y: COVER.y + 116, color: IVORY },
+     { text: cv.album, font: () => fitFont(cv.album, 500, 30, maxW), y: COVER.y + 162, color: MUTED }].filter(ln => ln.text).forEach((ln, i) => {
+      const d = dt - 0.22 - 0.16 * i, q = easeInOut(d / 1.0); if (q <= 0) return;
+      ctx.save(); ctx.globalAlpha = ui * q; ln.font(); ctx.textBaseline = "alphabetic";
+      shadowText(ctx, ln.text, tx, ln.y + 10 * (1 - easeOut(d / 1.3)), ln.color, ln.blur);
+      ctx.restore();
+    });
+    return;
+  }
+  if (t < T + 0.10) return;
   const cv = C.cover, dt = t - T - 0.10;
   const p = easeBack(dt / 0.6);
   const sz = COVER.s * lerp(0.55, 1, p), x = COVER.x + (COVER.s - sz) / 2, y = COVER.y + (COVER.s - sz) / 2;
@@ -294,10 +363,10 @@ function drawHeader(t, s, ui) {
   ctx.save(); ctx.globalAlpha = ui; sheen(x, y, sz, (dt - 0.3) / 0.8); ctx.restore();
   const tx = COVER.x + COVER.s + 30, maxW = X1 - tx;
   const lines = [
-    { text: cv.title, font: () => fitFont(cv.title, 700, 62, maxW, LATIN), y: 300, color: IVORY, blur: 16 },
-    { text: cv.artist, font: () => fitFont(cv.artist, 600, 32, maxW), y: 352, color: IVORY },
-    { text: cv.album, font: () => fitFont(cv.album, 500, 30, maxW), y: 398, color: MUTED },
-  ];
+    { text: cv.title, font: () => fitFont(cv.title, 700, 62, maxW, LATIN), y: COVER.y + 64, color: IVORY, blur: 16 },
+    { text: cv.artist, font: () => fitFont(cv.artist, 600, 32, maxW), y: COVER.y + 116, color: IVORY },
+    { text: cv.album, font: () => fitFont(cv.album, 500, 30, maxW), y: COVER.y + 162, color: MUTED },
+  ].filter(ln => ln.text);
   lines.forEach((ln, i) => {
     const q = easeExpo((t - T - 0.36 - 0.09 * i) / 0.65);
     if (q <= 0) return;
@@ -584,7 +653,9 @@ function trainCell(L, sv, x, cy, ch, col, t, ui, e, joinNext) {
 function trainLane(L, t, y, cy, col, ui, B, H) {
   const ch = H - 22, k = 0.45 + 0.55 * lit(L, t);
   const mel = MSTYLE && MELODIC[L.id] && ST.melody && ST.melody[L.id];
-  trainRail(B, cy, k, !!mel);
+  const poly = MSTYLE && ST.chords && ST.chords[L.id];
+  trainRail(B, cy, k, !!mel || !!poly);
+  if (poly) return chordTrain(L, t, y, cy, col, ui, B, H);
   if (mel) return melTrain(L, t, y, cy, col, ui, B, H);
   for (let j = Math.max(0, B.j1); j <= Math.min(ST.t.length - 1, B.j2); j++) {
     const x = trainX(j), e = edgeA(x + TR.cw / 2); if (e <= 0) continue;
@@ -627,6 +698,80 @@ function melTrain(L, t, y, cy, col, ui, B, H) {
     ctx.fillStyle = rgba(IVORY, g); ctx.beginPath(); ctx.arc(PLAY_X, yy, r, 0, Math.PI * 2); ctx.fill();
     sx.save(); sx.globalAlpha = ui * 0.8 * g; sx.fillStyle = col; sx.beginPath(); sx.arc(PLAY_X, yy, r + 5, 0, Math.PI * 2); sx.fill(); sx.restore();
   }
+}
+// chords on the rail (the pad): one line per held note at its pitch (video-steps.json "chords"). The lines swell
+// and thin with the stem's level; the note held longest (a pedal) sits back so the notes that change read first.
+// Where the stem sounds but holds no note (the swell before the climax) a soft unpitched band shows the level.
+function chordTrain(L, t, y, cy, col, ui, B, H) {
+  const M = ST.chords[L.id], DT = 0.03;
+  if (M.ped === undefined) {
+    const d = {}; let a0 = Infinity, b0 = -Infinity, best = null;
+    for (const n of M.notes) { d[n[2]] = (d[n[2]] || 0) + n[1] - n[0]; a0 = Math.min(a0, n[0]); b0 = Math.max(b0, n[1]); }
+    for (const k in d) if (best === null || d[k] > d[best]) best = k;
+    M.ped = best !== null && d[best] > 0.6 * (b0 - a0) ? +best : -1;
+  }
+  const ta = stepTime(B.j1), tb = stepTime(B.j2 + 1);
+  const gain = tau => lit(L, tau) * outGain(tau);
+  const loud = tau => envMax(L, tau - 0.05, tau + 0.05);
+  const hi = hexMix(col, "#FFFFFF", 0.35);
+  // one gradient along the rail carries the edge fade, the ageing to the left and the bright stretch at the playhead
+  const fade = (g, k, future) => {
+    const gr = g.createLinearGradient(X0, 0, X1, 0), n = 16;
+    for (let i = 0; i <= n; i++) {
+      const x = lerp(X0, X1, i / n), age = clamp01((PLAY_X - x) / (PLAY_X - X0));
+      gr.addColorStop(i / n, rgba(!future && age < 0.10 ? hexMix(hi, col, age / 0.10) : col, k * edgeA(x) * (future ? 1 : 1 - 0.45 * age)));
+    }
+    return gr;
+  };
+  // a ribbon between two times whose half-width follows hw(tau)
+  const ribbon = (g, a, b, yy, hw) => {
+    const pts = []; for (let tau = a; tau < b; tau += DT) pts.push(tau); pts.push(b);
+    g.beginPath();
+    pts.forEach((tau, i) => { const x = trainXT(tau), h = hw(tau); i ? g.lineTo(x, yy - h) : g.moveTo(x, yy - h); });
+    for (let i = pts.length - 1; i >= 0; i--) g.lineTo(trainXT(pts[i]), yy + hw(pts[i]));
+    g.closePath(); g.fill();
+  };
+  ctx.save(); sx.save();
+  // the stem sounds but no note is held: a soft band on the centre line, as tall as it is loud
+  let run = null;
+  const flush = end => {
+    if (run === null) return;
+    if (end - run > 0.06) {
+      const g = gain(Math.min(t, end)), hw = tau => (1.5 + 15 * loud(tau)) * clamp01((tau - run) / 0.12 + 0.2) * clamp01((end - tau) / 0.12 + 0.2);
+      ctx.globalAlpha = ui * g; ctx.fillStyle = fade(ctx, 0.34, false); ribbon(ctx, run, end, cy, hw);
+      sx.globalAlpha = ui * g; sx.fillStyle = fade(sx, 0.20, false); ribbon(sx, run, end, cy, tau => hw(tau) + 3);
+    }
+    run = null;
+  };
+  for (let tau = Math.max(0, ta); tau < Math.min(t, tb); tau += DT) {
+    const quiet = gain(tau) <= 0 || loud(tau) < 0.05 || M.notes.some(n => n[0] - 0.12 <= tau && tau < n[1] + 0.12);
+    if (quiet) flush(tau); else if (run === null) run = tau;
+  }
+  flush(Math.min(t, tb));
+  for (const n of M.notes) {
+    const a = Math.max(n[0], ta), b = Math.min(n[1], tb); if (b <= a) continue;
+    const yy = yOf(M, n[2], y, H), ped = n[2] === M.ped, kk = ped ? 0.5 : 1;
+    const g = gain(Math.min(Math.max(t, a), b)); if (g <= 0) continue;
+    if (b > t) {                                                  // still to come: a fine line
+      ctx.globalAlpha = ui; ctx.strokeStyle = fade(ctx, ped ? 0.24 : 0.42, true); ctx.lineWidth = ped ? 1.5 : 2; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(trainXT(Math.max(a, t)), yy); ctx.lineTo(trainXT(b), yy); ctx.stroke();
+    }
+    if (a < t) {
+      const e = Math.min(b, t), hw = tau => (ped ? 1.1 + 1.5 * loud(tau) : 1.8 + 3.0 * loud(tau)) * clamp01((tau - n[0]) / 0.05 + 0.5);
+      ctx.globalAlpha = ui * g * kk; ctx.fillStyle = fade(ctx, 1, false); ribbon(ctx, a, e, yy, hw);
+      sx.globalAlpha = ui * g * kk * 0.42; sx.fillStyle = fade(sx, 1, false); ribbon(sx, a, e, yy, tau => hw(tau) + 2);
+      if (!ped && n[0] >= ta) {                                    // where the note began
+        const x = trainXT(n[0]), ea = edgeA(x), age = clamp01((PLAY_X - x) / (PLAY_X - X0));
+        ctx.globalAlpha = ui * g * ea * (1 - 0.45 * age); ctx.fillStyle = hi; ctx.beginPath(); ctx.arc(x, yy, 4.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (n[0] <= t && t < n[1]) {
+      const r = (ped ? 2.8 : 3.8) + 2.6 * loud(t) + 3 * Math.exp(-(t - n[0]) / 0.15);
+      ctx.globalAlpha = ui * g * (ped ? 0.75 : 1); ctx.fillStyle = IVORY; ctx.beginPath(); ctx.arc(PLAY_X, yy, r, 0, Math.PI * 2); ctx.fill();
+      sx.globalAlpha = ui * 0.7 * g * kk; sx.fillStyle = col; sx.beginPath(); sx.arc(PLAY_X, yy, r + 5, 0, Math.PI * 2); sx.fill();
+    }
+  }
+  ctx.restore(); sx.restore();
 }
 const INTRO = { head: 0.05, lanes: 0.28, step: 0.055, cap: 0.75 };        // seconds: when each part of the UI arrives
 const introA = (t, t0, d) => easeExpo((t - t0) / (d || 0.55));
@@ -874,7 +1019,7 @@ function drawCaption(t, ui) {
 // sit under the same lane (Break after Vocal, the card after Sax) the drawer resizes and the text crossfades.
 const CAP_TR = 0.5;
 const CAPF = { text: 38, lh: 52, padB: 26 };
-const KEY_RE = /第?\s?\d+(?:、\d+)*\s?拍|十六分音符|后?半小节|一小节|\d+\s?轨|弱起|Jupiter Winter/g;
+let KEY_RE = /第?\s?\d+(?:、\d+)*\s?拍|十六分音符|后?半小节|一小节|\d+\s?轨|弱起|Jupiter Winter/g;
 function runs(text, base, key) {                 // split a line into plain and highlighted runs
   if (C.highlight === false || !key) return [{ text, color: base }];
   const out = []; let i = 0;
@@ -959,10 +1104,34 @@ function drawInlineCaptions(t, ui) {
   }
 }
 
-// ---------- outro: name and logo (template until the site has a real one) ----------
+// ---------- outro: the site's lockup (mark + name in one image), or a logo with the name set in type ----------
+// "lockup": true  -> outro.logo already contains the name; "split" is the pixel row between mark and name,
+// so the mark fades in first and the name follows. Drawn 1:1, so pre-scale the image to its display size.
+function outroBox() {                    // the soft dark field behind the lockup and its line
+  const o = C.outro, w = LOGO ? LOGO.width : 600, h = LOGO ? LOGO.height : 400, y0 = (o.logo_y || 930) - h / 2;
+  return [W / 2 - w / 2 - 70, y0 - 60, W / 2 + w / 2 + 70, y0 + h + (o.tagline ? (o.tag_gap || 58) + 60 : 40)];
+}
 function drawOutro(t) {
   const o = C.outro, dt = t - OUT;
   const cx = W / 2, cy = 900, r = 120;
+  if (LOGO && o.lockup) {
+    const w = LOGO.width, h = LOGO.height, x0 = Math.round(cx - w / 2), y0 = Math.round((o.logo_y || 930) - h / 2);
+    const sp = o.split ? Math.min(o.split, h) : h;
+    const a = easeOut((dt - 0.15) / 0.65), b = easeOut((dt - 0.5) / 0.5);
+    ctx.save();
+    if (a > 0) { ctx.globalAlpha = a; ctx.drawImage(LOGO, 0, 0, w, sp, x0, y0 + 12 * (1 - a), w, sp); }
+    if (sp < h && b > 0) { ctx.globalAlpha = b; ctx.drawImage(LOGO, 0, sp, w, h - sp, x0, y0 + sp + 12 * (1 - b), w, h - sp); }
+    if (o.tagline) {
+      // one quiet line in the mark's own cool tone, widely spaced
+      const p = easeOut((dt - 0.85) / 0.45), tr = o.tag_track == null ? 9 : o.tag_track;
+      ctx.globalAlpha = p * (o.tag_alpha == null ? 0.86 : o.tag_alpha);
+      ctx.font = `400 ${o.tag_size || 28}px ${FONT}`; ctx.letterSpacing = tr + "px"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = o.tag_color || "#A9C6F7"; ctx.fillText(o.tagline, cx + tr / 2, y0 + h + (o.tag_gap || 58) + 8 * (1 - p));
+      ctx.letterSpacing = "0px";
+    }
+    ctx.restore();
+    return;
+  }
   if (LOGO) {
     const p = easeBack(dt / 0.6), s = 2 * r * lerp(0.6, 1, p);
     ctx.save(); ctx.globalAlpha = clamp01(dt / 0.25); ctx.drawImage(LOGO, cx - s / 2, cy - s / 2, s, s); ctx.restore();
@@ -1028,23 +1197,26 @@ window.renderAt = function (t) {
   const s = sceneState(t);
   sx.clearRect(0, 0, W, H);
   ctx.clearRect(0, 0, W, H);
-  const ui = OUT != null ? 1 - easeInOut((t - OUT) / 0.45) : 1;
+  const ui = C.bare ? 0 : OUT != null ? 1 - easeInOut((t - OUT) / 0.45) : 1;   // "bare": the scene alone (cover art)
   // sprite layer (car, glows) and the crisp UI layer are drawn first; the GL pass needs the sprite layer
   const tone = C.bg_tone || 0;                                   // 0 = scene as is; 1 = darkest, least saturated
   const i = currentIndex(t), cue = i >= 0 ? CUES[i] : null;
   STACK = stackAt(t);
-  if (ui > 0) { drawLanes(t, cue, ui); if (INLINE) drawInlineCaptions(t, ui); else drawCaption(t, ui); drawHeader(t, s, ui); }
+  if (ui > 0) { drawLanes(t, cue, ui); if (INLINE) drawInlineCaptions(t, ui); else drawCaption(t, ui); drawHeader(t, s, ui); drawIntro(t, ui); }
   // the scrim follows the stack when captions open inline
-  const scr = INLINE ? [SCRIM[0], LANE_TOP - 66, SCRIM[2], STACK.bottom + 40] : SCRIM;
+  let scrTop = LANE_TOP - 66;
+  if (C.layout === "center" && C.cover) scrTop = lerp(scrTop, COVER.y - 46, easeInOut((t - coverT()) / 1.3));   // the band grows to hold the song block
+  if (C.intro) scrTop = lerp(scrTop, Math.min(scrTop, introTop()), clamp01(introAlpha(t)));   // the band also holds the opening line
+  const scr = INLINE ? [SCRIM[0], scrTop, SCRIM[2], STACK.bottom + 40] : SCRIM;
   if (OUT != null && t >= OUT) drawOutro(t);
   const frame = G.render({
     t, camZ: s.beat, camZ1: beatAt(t + 1 / 60), camX: Math.sin(t * 0.9) * 0.012, kick: s.kick, energy: s.energy,
     car: { x: Math.sin(t * 0.9) * 0.05 + Math.sin(t * 0.37 + 1) * 0.10, z: 13.7, tl: (0.85 + 0.35 * s.kick) * s.fade },
-    dim: OUT != null ? lerp(1, 0.5, easeInOut((t - OUT) / 0.6)) : 1,
-    hz: HZ, f: FOC, sunY: SUN.y, sunR: SUN.r,
+    dim: OUT != null ? lerp(1, C.outro.dim == null ? 0.5 : C.outro.dim, easeInOut((t - OUT) / 0.7)) : 1,
+    hz: C.horizon || HZ, f: FOC, sunY: SUN.y, sunR: SUN.r, titleBand: C.layout === "center" ? 0 : 1,
     // the scrim moves from the lanes to the outro's name block
-    scrim: ui > 0.5 ? scr : [150, 730, 930, 1250], scrimA: (ui > 0.5 ? 0.92 * (2 * ui - 1) : 0.6 * (1 - 2 * ui)) * (C.scrim_a == null ? 1 : C.scrim_a) * (0.25 + 0.75 * introA(t, 0.1, 0.8)), scrimF: C.scrim_f || 80, sprite: spr,
-    bgK: 1 - 0.7 * tone, bgSat: 1 - 0.6 * tone, bloomK: 1 - 0.5 * tone,
+    scrim: ui > 0.5 ? scr : (C.outro && C.outro.lockup ? outroBox() : [150, 730, 930, 1250]), scrimA: (C.bare ? 0 : 1) * (ui > 0.5 ? 0.92 * (2 * ui - 1) : 0.6 * (1 - 2 * ui)) * (C.scrim_a == null ? 1 : C.scrim_a) * (C.intro ? 1 : 0.25 + 0.75 * introA(t, 0.1, 0.8)), scrimF: C.scrim_f || 80, sprite: spr,
+    bgK: 1 - 0.7 * tone, bgSat: (1 - 0.6 * tone) * (OUT != null && C.outro.sat != null ? lerp(1, C.outro.sat, easeInOut((t - OUT) / 0.7)) : 1), bloomK: 1 - 0.5 * tone,
     band: C.scrim_band ? 1 : 0, blurK: C.scrim_blur == null ? 1 : C.scrim_blur,
     dashCut: Math.abs(2 * ui - 1),                             // road dashes would cut through lanes, captions and the outro name
 

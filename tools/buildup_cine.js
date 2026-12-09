@@ -16,6 +16,35 @@ const PRESETS = {
     cloudLit: "#FF7A8E", cloudDark: "#2A0E44", paint: "#C9C2D6",
     stars: 0.6, exposure: 1.12, bloom: 0.38,
   },
+  // episode 2 (Nu-Disco): a lit dance floor, a curtain under two soft washes, a mirror ball. Its own scene shader.
+  disco: {
+    shader: "disco",
+    wall: "#6A1232", wash1: "#FF3F9A", wash2: "#FFA63C", tileA: "#FF5747", tileB: "#FFB03A", tileC: "#E2338F", tileD: "#8A1F45",
+    haze: "#FF6F9E", ground: "#06010D",
+    ball: 1, ballY: 286, ballR: 132, floorK: 0.72, wallK: 1, exposure: 1.05, bloom: 0.26,
+  },
+  // episode 3 (Drum & Bass): three backdrops in one shader. style 0 = an underpass the camera travels through,
+  // 1 = a wall of light tubes in a warehouse, 2 = a dish array at dusk.
+  dnbTunnel: {
+    shader: "dnb", style: 0,
+    wall: "#7E949C", lamp: "#C9F3FF", accent: "#FFB04A", haze: "#1E4A56", ground: "#070C0F",
+    exposure: 1.0, bloom: 0.16, vig: 0.62,
+  },
+  // second round of the underpass (styles 3-6): same colours, different structure
+  dnbTunnel2: { shader: "dnb", style: 3, wall: "#7E949C", lamp: "#C9F3FF", accent: "#FFB04A", haze: "#1E4A56", ground: "#070C0F", exposure: 1.0, bloom: 0.16, vig: 0.62 },
+  dnbCove: { shader: "dnb", style: 4, wall: "#7E949C", lamp: "#C9F3FF", accent: "#FFB04A", haze: "#1E4A56", ground: "#070C0F", exposure: 1.0, bloom: 0.16, vig: 0.62 },
+  dnbTube: { shader: "dnb", style: 5, wall: "#7E949C", lamp: "#C9F3FF", accent: "#FFB04A", haze: "#1E4A56", ground: "#070C0F", exposure: 1.0, bloom: 0.16, vig: 0.62 },
+  dnbHall: { shader: "dnb", style: 6, wall: "#7E949C", lamp: "#C9F3FF", accent: "#FFB04A", haze: "#1E4A56", ground: "#070C0F", exposure: 1.0, bloom: 0.16, vig: 0.62 },
+  dnbWall: {
+    shader: "dnb", style: 1,
+    wall: "#8A9096", lamp: "#C8FF5A", accent: "#F2FFE0", haze: "#5A7A3A", ground: "#0A0C0C",
+    exposure: 1.0, bloom: 0.18, vig: 0.60,
+  },
+  dnbDish: {
+    shader: "dnb", style: 2,
+    skyTop: "#0B1030", skyMid: "#2B3C7A", skyHor: "#F0A25E", wall: "#0A0C16", lamp: "#FFD3A0", accent: "#7FE0FF", haze: "#C98A6A", ground: "#06070C",
+    exposure: 1.0, bloom: 0.14, vig: 0.55,
+  },
 };
 
 const VS = `#version 300 es
@@ -439,13 +468,743 @@ void main() {
   o = vec4(c * uWgt, uWgt);
 }`;
 
+
+// ---------- disco scene (episode 2): dance floor of lit tiles, curtain, mirror ball. No sky pass, no sprites ----------
+// Units on the floor are camera heights. uCamZ is the beat position: tiles change colour on beats, each tile on its
+// own 4- or 8-beat cycle, and the camera glides one tile per bar.
+const DISCO_FS = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform vec2 uRes, uJit;
+uniform float uT, uCamZ, uCamX, uKick, uEnergy, uHZ, uF, uSeed, uWgt, uBall, uBallY, uBallR, uFloorK, uWallK, uWallStyle, uCeil, uArchY, uWallVar;
+uniform vec3 cWall, cWash1, cWash2, cTileA, cTileB, cTileC, cTileD, cHaze, cGround, cArc1, cArc2, cArc3, cArc4, cTrim;
+${COMMON}
+const float TS = 0.235;      // tile size
+const float WALLZ = 7.5;     // the back wall stands this far away
+const float PI = 3.14159265;
+
+float fine0(float aa) { return 1.0 - ss(0.10, 0.30, aa); }
+vec3 tilePal(float h) { return h < 0.28 ? lin(cTileA) : h < 0.54 ? lin(cTileB) : h < 0.80 ? lin(cTileC) : lin(cTileD); }
+float baseY() { return uHZ + uF / WALLZ; }
+
+// the two washes on the curtain, as light colour at a wall pixel
+vec3 washAt(vec2 q) {
+  float cx = uRes.x * 0.5;
+  vec2 a = q - vec2(cx - 330.0 + 30.0 * sin(uT * 0.21), 300.0);
+  vec2 b = q - vec2(cx + 340.0 + 30.0 * sin(uT * 0.17 + 2.0), 380.0);
+  float wa = exp(-(a.x * a.x / (2.0 * 190.0 * 190.0) + a.y * a.y / (2.0 * 330.0 * 330.0)));
+  float wb = exp(-(b.x * b.x / (2.0 * 200.0 * 200.0) + b.y * b.y / (2.0 * 350.0 * 350.0)));
+  float k = (0.75 + 0.25 * uEnergy) * uWallK;
+  return lin(cWash1) * wa * 1.0 * k + lin(cWash2) * wb * 0.85 * k;
+}
+vec3 wallCurtain(vec2 q) {
+  // curtain: pleats of uneven width; ridges catch the light, folds fall into shadow
+  // the folds lean and breathe a little with height, so they are not ruled lines
+  float u = (q.x + 5.0 * sin(q.y / 230.0 + q.x / 190.0) + 3.0 * sin(uT * 0.4 + q.x / 140.0) * ss(200.0, 900.0, q.y)) / 58.0;
+  float ph = u * 2.0 * PI + 2.4 * sin(u * 0.83 + 0.7) + 3.4 * n11(u * 0.55 + 3.0);
+  float pleat = 0.5 + 0.5 * sin(ph);
+  float deep = 0.5 + 0.5 * sin(ph * 0.5 + 1.3);                   // every other fold is deeper
+  float shade = mix(0.10, 1.0, pow(pleat, 1.6)) * mix(0.62, 1.0, deep);
+  shade *= 0.90 + 0.20 * n21(vec2(q.x * 0.9, q.y * 0.035));       // the weave: fine vertical grain
+  vec3 light = vec3(0.016, 0.010, 0.026) * uWallK + washAt(q);
+  vec3 c = lin(cWall) * shade * light * 3.0;
+  c += washAt(q) * pow(pleat, 9.0) * deep * 0.045;                // a soft sheen along the ridges
+  c *= mix(uCeil, 1.0, ss(-60.0, 380.0, q.y));                    // darker toward the ceiling
+  float e = baseY() - q.y;
+  c += lin(cHaze) * exp(-max(e, 0.0) / 90.0) * 0.050 * (0.7 + 0.5 * uEnergy);   // haze where wall meets floor
+  return c;
+}
+// the same finish for every painted or panelled wall: ceiling falloff and the haze at the foot
+vec3 wallFinish(vec3 c, vec2 q) {
+  c *= mix(uCeil, 1.0, ss(-60.0, 380.0, q.y));
+  c += lin(cHaze) * exp(-max(baseY() - q.y, 0.0) / 90.0) * 0.050 * (0.7 + 0.5 * uEnergy);
+  return c;
+}
+// style 1: a painted arch of four inlaid bands around the ball, legs running down to the floor (matte plaster)
+vec3 wallArch(vec2 q) {
+  vec2 d = q - vec2(uRes.x * 0.5, uArchY);
+  float r = d.y < 0.0 ? length(d) : abs(d.x);
+  const float R0 = 214.0, BW = 66.0;
+  float s = (r - R0) / BW, bi = floor(s), f = s - bi;
+  vec3 paint = lin(cWall);
+  float band = step(0.0, s) * step(s, 4.0);
+  if (band > 0.5) paint = bi < 1.0 ? lin(cArc1) : bi < 2.0 ? lin(cArc2) : bi < 3.0 ? lin(cArc3) : lin(cArc4);
+  if (s < 0.0) paint = lin(cWall) * 0.50;                              // the niche inside the arch sits back
+  float ed = min(f, 1.0 - f) * BW;                                     // px to the nearest joint
+  float inJ = step(-0.5, s) * step(s, 4.5);
+  paint *= 1.0 - 0.62 * ss(1.7, 0.5, ed) * inJ;                        // a fine dark joint between bands
+  float up = d.y < 0.0 ? max(-d.y / max(r, 1.0), 0.0) : 0.0;           // the top of each band catches the room light
+  paint *= 1.0 + 0.22 * ss(7.0, 2.0, (1.0 - f) * BW) * ss(1.2, 2.2, (1.0 - f) * BW) * up * band;
+  float niche = ss(0.0, -26.0, r - R0);                                // soft shadow just inside the arch
+  paint *= 1.0 - 0.35 * (1.0 - niche) * step(s, 0.0) * ss(-60.0, 0.0, r - R0);
+  float plaster = 0.90 + 0.12 * n21(q * 0.035) + 0.07 * n21(q * 0.55);
+  vec3 light = vec3(0.24, 0.23, 0.25) * uWallK + washAt(q) * 0.85;
+  return wallFinish(paint * plaster * light, q);
+}
+// style 2: fluted panels under a vertical gradient of light (an airy, lighter room)
+vec3 wallFlute(vec2 q) {
+  float t = clamp(q.y / baseY(), 0.0, 1.0);
+  vec3 g = mix(lin(cWash1), lin(cWall), ss(0.05, 0.55, t));
+  g = mix(g, lin(cWash2), ss(0.50, 1.0, t));
+  float u = q.x / 45.0, id = floor(u), f = u - id;
+  float prof = sin(f * PI);                                            // half-round rib
+  float shade = 0.50 + 0.50 * pow(prof, 0.75);
+  shade *= 0.35 + 0.65 * ss(0.0, 0.07, f) * ss(1.0, 0.93, f);          // the groove between ribs
+  float hl = pow(max(sin((f - 0.16) * PI), 0.0), 18.0) * 0.16;         // a narrow sheen, light from the left
+  float rib = 0.95 + 0.10 * h11(id + 2.0);
+  float grain = 0.96 + 0.08 * n21(vec2(q.x * 0.7, q.y * 0.02));
+  float k = (0.62 + 0.14 * uEnergy) * uWallK;
+  vec3 c = g * (shade * rib * grain + hl) * k + washAt(q) * 0.10 * shade;
+  return wallFinish(c, q);
+}
+// one run of half-round ribs: x across the run, returns the shade; hl = the narrow sheen
+float fluteS(vec2 q, float x, float pitch, out float hl) {
+  float u = x / pitch, id = floor(u), f = u - id;
+  float shade = 0.50 + 0.50 * pow(sin(f * PI), 0.75);
+  shade *= 0.35 + 0.65 * ss(0.0, 0.07, f) * ss(1.0, 0.93, f);
+  hl = pow(max(sin((f - 0.16) * PI), 0.0), 18.0) * 0.16;
+  return shade * (0.95 + 0.10 * h11(id + 2.0)) * (0.96 + 0.08 * n21(vec2(q.x * 0.7, q.y * 0.02)));
+}
+// style 2 with joinery (wallVar): 1 bays between flat pilasters under a cornice, 2 three arched niches,
+// 3 a rayed medallion behind the ball, 4 light slots between bays, 5 = 1 + 3
+vec3 wallFluteX(vec2 q) {
+  float cx = uRes.x * 0.5, x = q.x - cx;
+  float t = clamp(q.y / baseY(), 0.0, 1.0);
+  vec3 g = mix(lin(cWash1), lin(cWall), ss(0.05, 0.55, t));
+  g = mix(g, lin(cWash2), ss(0.50, 1.0, t));
+  float k = (0.62 + 0.14 * uEnergy) * uWallK;
+  float hl, s = fluteS(q, q.x, 45.0, hl);
+  float lum = 1.0, brass = 0.0, slot = 0.0;
+  bool bays = abs(uWallVar - 1.0) < 0.5 || uWallVar > 4.5, medal = abs(uWallVar - 3.0) < 0.5 || uWallVar > 4.5;
+  if (bays) {
+    const float BW = 270.0, PW = 54.0;
+    float u = (x + BW * 0.5) / (BW + PW), f = (u - floor(u)) * (BW + PW);
+    if (f < BW) {
+      s = fluteS(q, f, 45.0, hl);
+      s *= 1.0 - 0.30 * ss(16.0, 0.0, f) - 0.12 * ss(12.0, 0.0, BW - f);          // the pilaster stands proud and shades the first rib
+    } else {
+      float pf = f - BW, e = min(pf, PW - pf);
+      s = 0.92 + 0.07 * n21(vec2(q.x * 0.03, q.y * 0.004));
+      hl = 0.07 * pow(max(1.0 - abs(pf / PW - 0.34) * 3.2, 0.0), 2.0);
+      s *= 1.0 - 0.55 * ss(2.4, 0.6, e);
+      brass = ss(1.7, 0.6, abs(e - 10.0));
+    }
+  }
+  if (abs(uWallVar - 2.0) < 0.5) {
+    float ax = abs(x);
+    bool mid = ax < 205.0;
+    float hw = mid ? 184.0 : 112.0, sy = mid ? 318.0 : 396.0;
+    vec2 d = vec2(mid ? x : (ax - 338.0) * sign(x), q.y - sy);
+    float dd = (d.y < 0.0 ? length(d) : abs(d.x)) - hw;                           // < 0 inside the niche
+    if (dd < 0.0) {
+      s = fluteS(q, q.x, 22.5, hl); hl *= 0.6;
+      float head = d.y < 0.0 ? 1.0 : exp(-d.y / 300.0);
+      lum = 0.82 + 0.80 * exp(dd / 72.0) * head;                                  // a cove in the reveal lights the niche from its edge
+      s *= 1.0 - 0.50 * ss(-9.0, -1.0, dd) * ss(0.2, -0.6, d.x / hw);            // the reveal throws a shadow on the lit side
+    } else if (dd < 15.0) {                                                         // a flat moulding frames the niche
+      s = 0.90 + 0.05 * n21(q * 0.03); hl = 0.05 * ss(0.5, -0.9, d.x / hw) * ss(15.0, 4.0, dd);
+      s *= 1.0 - 0.40 * ss(13.0, 15.0, dd);
+    } else s *= 1.0 - 0.26 * exp(-(dd - 15.0) / 18.0) * (0.55 + 0.45 * ss(-0.6, 0.6, d.x / hw));
+    brass = ss(2.3, 0.9, abs(dd - 1.5));
+  }
+  if (medal) {
+    vec2 d = q - vec2(cx, uBallY); float r = length(d);
+    float R1 = uBallR + 30.0, R2 = uBallR + 150.0;
+    if (r < R2) {
+      const float N = 60.0;
+      float u = atan(d.y, d.x) / (2.0 * PI) * N, id = floor(u), f = u - id;
+      float lon = step(0.5, fract(id * 0.5));                                     // every other ray stops short
+      float re = lon > 0.5 ? R2 : R2 - 34.0;
+      if (r > R1 && r < re) {
+        s = (0.46 + 0.54 * pow(sin(f * PI), 0.8)) * (0.30 + 0.70 * ss(0.0, 0.10, f) * ss(1.0, 0.90, f));
+        s *= 0.90 + 0.16 * (-d.y / r) + 0.06 * h11(id + 9.0);                     // rays facing up take more light
+        hl = pow(max(sin((f - 0.2) * PI), 0.0), 14.0) * 0.14 * ss(0.2, 0.9, -d.y / r + 0.5);
+        s *= 1.0 - 0.25 * ss(R1 + 26.0, R1, r);                                   // the ball's shadow at the hub
+      } else if (r <= R1) { s = 0.40; hl = 0.0; }
+      else { s = 0.62 + 0.05 * n21(q * 0.03); hl = 0.0; }
+      brass = 0.0;
+    } else {
+      float sh = exp(-(r - R2) / 20.0) * (0.55 + 0.45 * d.y / r);                 // the medallion stands proud of the wall
+      s *= 1.0 - 0.34 * sh; brass *= ss(R2 + 2.0, R2 + 4.0, r);
+    }
+    brass = max(brass, max(ss(2.6, 1.0, abs(r - R2)), ss(1.8, 0.7, abs(r - R1))));
+  }
+  if (abs(uWallVar - 4.0) < 0.5) {
+    const float BW = 270.0;
+    float u = (x + BW * 0.5) / BW, f = (u - floor(u)) * BW, e = min(f, BW - f);
+    slot = ss(4.2, 2.6, e);
+    lum = 0.90 + 0.75 * exp(-e / 22.0) + 0.16 * exp(-e / 85.0);
+  }
+  if (bays || abs(uWallVar - 2.0) < 0.5) {
+    const float CY = 84.0;                                                       // cornice: soffit, cove, fascia, a brass bead
+    if (q.y < CY) {
+      float m = q.y < 30.0 ? 0.50 : q.y < 60.0 ? mix(0.62, 0.98, (q.y - 30.0) / 30.0) : 0.86;
+      s = m * (0.97 + 0.05 * n21(vec2(q.x * 0.02, q.y * 0.3))); hl = 0.0; lum = 1.0;
+      s *= 1.0 - 0.45 * ss(1.6, 0.4, abs(q.y - 60.0));
+      brass = ss(1.8, 0.7, abs(q.y - (CY - 5.0)));
+    } else { s *= 1.0 - 0.42 * exp(-(q.y - CY) / 24.0); brass *= ss(CY, CY + 2.0, q.y); }
+  }
+  vec3 c = g * (s * lum + hl) * k + washAt(q) * 0.10 * s;
+  vec3 br = lin(cTrim) * (0.16 + 1.25 * dot(g, vec3(0.33))) * k * (0.85 + 0.30 * n21(vec2(q.x * 0.05, q.y * 0.012)));
+  c = mix(c, br, brass);
+  c = mix(c, lin(cWash1) * k * 1.25, slot);
+  return wallFinish(c, q);
+}
+// style 3: lacquered panels with an arched brass inlay; warm light in the coves between panels
+vec3 wallPanel(vec2 q) {
+  const float PW = 216.0;
+  float u = (q.x - uRes.x * 0.5) / PW + 0.5, id = floor(u), f = u - id;
+  float x = (f - 0.5) * PW, ex = PW * 0.5 - abs(x);                    // px from the cove
+  float slot = ss(5.5, 3.5, ex);
+  float spill = exp(-ex / 22.0) * 0.60 + exp(-ex / 80.0) * 0.16;
+  float lac = 0.82 + 0.22 * n21(vec2(q.x * 0.012 + id * 7.3, q.y * 0.0035)) + 0.05 * n21(q * 0.6);
+  float sheen = pow(max(1.0 - abs(f - 0.36) * 3.0, 0.0), 3.0);
+  float ri = PW * 0.5 - 30.0;                                          // the inlay: a frame with a round head
+  float dd = q.y < uArchY ? length(vec2(x, q.y - uArchY)) - ri : abs(x) - ri;
+  float brass = ss(1.9, 0.7, abs(dd));
+  float field = ss(0.0, -3.0, dd);                                     // inside the inlay the lacquer is a shade lighter
+  float k = (0.78 + 0.22 * uEnergy) * uWallK;
+  vec3 cove = lin(cWash1) * k;
+  vec3 amb = vec3(0.050, 0.052, 0.058) * uWallK + washAt(q) * 0.55;
+  vec3 c = lin(cWall) * lac * (1.0 + 0.22 * field) * (amb * 3.0 + cove * spill * 1.5);
+  c += lin(cWall) * sheen * 0.05 * uWallK + cove * sheen * 0.012;
+  c = mix(c, lin(cTrim) * (0.10 * uWallK + dot(cove, vec3(0.33)) * (0.35 + spill * 1.6) + washAt(q) * 0.5), brass);
+  c = mix(c, cove * 0.82, slot);
+  return wallFinish(c, q);
+}
+vec3 wallCol(vec2 q) {
+  if (uWallStyle > 2.5) return wallPanel(q);
+  if (uWallStyle > 1.5) return uWallVar > 0.5 ? wallFluteX(q) : wallFlute(q);
+  if (uWallStyle > 0.5) return wallArch(q);
+  return wallCurtain(q);
+}
+// what a mirror facet sees: a dark room, the two washes, a warm key, the lit floor below
+vec3 envBall(vec3 r) {
+  vec3 c = mix(vec3(0.012, 0.008, 0.018), lin(cWall) * 0.16, ss(-0.2, 0.9, r.z));
+  c += vec3(0.030, 0.022, 0.045) * ss(-0.1, 0.9, r.y);                             // the dim ceiling
+  c += (lin(cTileA) + lin(cTileB) + lin(cTileC)) * 0.035 * ss(0.05, -0.8, r.y);
+  c += lin(cWash1) * 2.6 * pow(max(dot(r, normalize(vec3(-0.62, 0.34, 0.70))), 0.0), 26.0);
+  c += lin(cWash2) * 2.4 * pow(max(dot(r, normalize(vec3(0.66, 0.22, 0.72))), 0.0), 26.0);
+  c += vec3(1.0, 0.86, 0.70) * 1.5 * pow(max(dot(r, normalize(vec3(0.10, 0.82, 0.56))), 0.0), 34.0);
+  return c;
+}
+vec4 ballCol(vec2 q) {
+  vec2 bc = vec2(uRes.x * 0.5, uBallY);
+  vec2 d = (q - bc) / uBallR; float r2 = dot(d, d);
+  if (r2 >= 1.0) return vec4(0.0);
+  vec3 n = vec3(d.x, -d.y, sqrt(1.0 - r2));
+  float ang = uT * 0.30, ca = cos(ang), sa = sin(ang);
+  vec3 nr = vec3(ca * n.x + sa * n.z, n.y, -sa * n.x + ca * n.z);        // into the ball's own frame
+  const float NB = 17.0;
+  float lat = asin(clamp(nr.y, -1.0, 1.0)), dl = PI / NB;
+  float bi = floor(lat / dl + 0.5), latc = bi * dl;
+  float cnt = max(floor(2.0 * NB * cos(latc) + 0.5), 5.0), dn = 2.0 * PI / cnt;
+  float lon = atan(nr.x, nr.z), li = floor(lon / dn + 0.5), lonc = li * dn;
+  float fu = (lat - latc) / dl, fv = (lon - lonc) / dn;
+  float px = 1.6 / (uBallR * max(n.z, 0.12) * dl);                       // one pixel in facet units
+  float tile = ss(0.5, 0.5 - 0.07 - px, abs(fu)) * ss(0.5, 0.5 - 0.07 - px, abs(fv));
+  vec2 hh = h22(vec2(bi, li) + 3.1) - 0.5;
+  vec3 fn = normalize(vec3(cos(latc) * sin(lonc), sin(latc), cos(latc) * cos(lonc)) + vec3(hh.x, hh.y, 0.0) * 0.09);
+  vec3 fw = vec3(ca * fn.x - sa * fn.z, fn.y, sa * fn.x + ca * fn.z);    // back to view space
+  vec3 env = envBall(reflect(vec3(0.0, 0.0, -1.0), fw));
+  vec3 c = env * tile * (0.85 + 0.15 * h21(vec2(bi, li))) + vec3(0.0035, 0.0025, 0.0045);
+  c *= 0.45 + 0.55 * ss(0.0, 0.75, n.z);                                 // the rim turns away
+  return vec4(c, ss(1.0, 1.0 - 3.0 / uBallR, sqrt(r2)));
+}
+
+void main() {
+  vec2 p = vec2(v.x * uRes.x, (1.0 - v.y) * uRes.y) + uJit;
+  float cx = uRes.x * 0.5, by = baseY();
+  vec3 c;
+  if (p.y < by) {
+    c = wallCol(p);
+    if (uBall > 0.5) {
+      float rod = ss(2.6, 1.4, abs(p.x - cx)) * step(p.y, uBallY - uBallR + 6.0);
+      c = mix(c, vec3(0.012, 0.010, 0.016) + washAt(p) * 0.02, rod);
+      vec4 b = ballCol(p);
+      c = mix(c, b.rgb, b.a);
+    }
+  } else {
+    float dy = max(p.y - uHZ, 0.35);
+    float depth = uF / dy;
+    float X = (p.x - cx) / dy + uCamX;
+    vec2 T = vec2(X, depth + uCamZ * 0.25 * TS) / TS;
+    vec2 id = floor(T), f = fract(T), fw = fwidth(T);
+    float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+    float aa = max(fw.x, fw.y);
+    float glass = ss(0.030 - aa, 0.030 + aa, e);                         // 0 on the metal frame between tiles
+    // each tile runs its own 4- or 8-beat cycle, so about one tile in six changes on a beat; a change fades in over a third of a beat
+    float per = h21(id + 1.3) < 0.55 ? 4.0 : 8.0;
+    float bt = uCamZ + floor(h21(id + 7.7) * per);
+    float seq = floor(bt / per), since = (bt / per - seq) * per;
+    float k = ss(0.0, 0.34, since);
+    vec3 col = mix(tilePal(h21(id + (seq - 1.0) * 0.371 + 11.0)), tilePal(h21(id + seq * 0.371 + 11.0)), k);
+    float bri = mix(pow(h21(id + (seq - 1.0) * 1.7 + 5.0), 2.2), pow(h21(id + seq * 1.7 + 5.0), 2.2), k);
+    bri = 0.05 + 0.95 * bri;
+    float inner = 0.42 + 0.58 * ss(0.0, 0.40, e);                        // frosted glass: brighter over the lamp
+    inner += 0.22 * ss(0.075 + aa, 0.060, e) * ss(0.030, 0.045 + aa, e) * fine0(aa);   // a bevel catches the light at the rim
+    float tex = 0.93 + 0.14 * n21(T * 7.0) * clamp(1.0 - aa * 6.0, 0.0, 1.0);
+    vec3 emis = col * bri * inner * tex * (0.55 + 0.45 * uEnergy) * (1.0 + 0.16 * uKick);
+    float fine = 1.0 - ss(0.22, 0.55, aa);                               // far away the tiles blend into an even glow
+    vec3 avg = (lin(cTileA) + lin(cTileB) + lin(cTileC) + lin(cTileD)) * 0.25 * 0.30 * (0.55 + 0.45 * uEnergy);
+    emis = mix(avg, emis * mix(1.0, glass, fine), fine);
+    float sinT = 1.0 / length(vec3(X - uCamX, 1.0, depth));
+    float fres = 0.03 + 0.97 * pow(1.0 - sinT, 5.0);
+    vec3 refl = wallCol(vec2(p.x, 2.0 * by - p.y));                      // the curtain mirrored in the gloss
+    c = lin(cGround) + emis * 0.62 * uFloorK + refl * fres * 0.75;
+    c *= mix(0.42, 1.0, ss(1.0, 2.4, depth));                            // the tiles right under the camera sit back
+    c = mix(c, lin(cHaze) * 0.10, 1.0 - exp(-depth * 0.085));
+    c += lin(cHaze) * exp(-(p.y - by) / 70.0) * 0.050 * (0.7 + 0.5 * uEnergy);
+  }
+  c = max(c, 0.0);
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0, 40.0, 0.0);
+  o = vec4(c * uWgt, uWgt);
+}`;
+
+// ---------- episode 3 scene: Drum & Bass. Flat 2D/ray-plane drawing, no textures. ----------
+const DNB_FS = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform vec2 uRes, uJit;
+uniform float uT, uCamZ, uCamX, uKick, uEnergy, uHZ, uF, uWgt, uStyle;
+uniform vec3 cWall, cLamp, cAccent, cHaze, cGround;
+${COMMON}
+const float PI = 3.14159265;
+
+// ---- style 0: underpass. Camera at the origin, floor y=-1, ceiling y=CE, walls x=+-WX; lamps run across the ceiling every LS.
+const float CE = 1.30, WX = 1.60, LS = 2.0;
+float lampGlow(float z, float h) {            // light a point gets from the row of lamps, h = its distance below the ceiling
+  float d = abs(fract(z / LS + 0.5) - 0.5) * LS;
+  float a = h * h / (d * d + h * h);          // nearest lamp
+  float d2 = LS - d;
+  return a * a + 0.5 * pow(h * h / (d2 * d2 + h * h), 2.0);
+}
+float lampBar(float z, float x, float w) {    // the lamp itself seen on the ceiling: a strip across, w = half-width in z
+  float d = abs(fract(z / LS + 0.5) - 0.5) * LS;
+  return ss(w, w * 0.45, d) * ss(1.18, 1.10, abs(x));
+}
+vec3 tunnel(vec2 p, float fx) {            // fx = 1: the corrected floor (soft mirror, no centre line) and a low accent strip
+  float cx = uRes.x * 0.5;
+  vec3 rd = vec3((p.x - cx) / uF, (uHZ - p.y) / uF, 1.0);
+  float travel = uCamZ * 1.0;
+  float k = 0.78 + 0.22 * uEnergy;
+  vec3 lamp = lin(cLamp) * k, acc = lin(cAccent) * k, base = lin(cWall);
+  float tc = rd.y > 1e-4 ? CE / rd.y : 1e5, tf = rd.y < -1e-4 ? -1.0 / rd.y : 1e5;
+  float tw = abs(rd.x) > 1e-4 ? (WX - sign(rd.x) * uCamX) / abs(rd.x) : 1e5;
+  float t = min(min(tc, tf), tw);
+  vec3 q = rd * t; float z = q.z + travel;
+  float aw = fwidth(z) + 1e-4;
+  vec3 c;
+  if (t == tc) {                                                         // ceiling: board-marked concrete, lamps, a service duct each side
+    float board = 0.88 + 0.12 * n21(vec2(q.x * 7.0, z * 0.6));
+    c = base * board * (0.045 + 1.10 * lampGlow(z, 0.30) * lamp);
+    float bar = lampBar(z, q.x, 0.055 + aw);
+    c = mix(c, lamp * 1.9, bar);
+    float duct = ss(0.07, 0.05, abs(abs(q.x) - 1.36));
+    c = mix(c, base * 0.05 + lamp * 0.03 * lampGlow(z, 0.3), duct);
+  } else if (t == tf) {                                                  // floor: wet asphalt, mirrors the lamps, a worn centre line
+    float rough = 0.55 + 0.45 * n21(vec2(q.x * 5.0, z * 1.5));
+    c = lin(cGround) + base * 0.16 * (0.25 + lampGlow(z, CE + 1.0)) * lamp * rough;
+    vec3 r = vec3(rd.x, -rd.y, rd.z);                                    // the mirror ray, up to the ceiling
+    float t2 = (CE + 1.0) / r.y; vec3 q2 = q + r * t2;
+    float fres = 0.04 + 0.96 * pow(1.0 - min(-rd.y / length(rd), 1.0), 5.0);
+    float bar = lampBar(q2.z + travel, q2.x * 0.92, 0.13 + aw * 2.0);
+    float pool = (0.35 + 0.65 * pow(0.5 + 0.5 * cos((q2.z + travel) * 2.0 * PI / LS), 2.0)) * ss(1.45, 0.50, abs(q2.x));
+    c += lamp * mix(bar * 1.3, pool * 0.40, fx) * fres * rough;
+    float line = ss(0.030 + fwidth(q.x), 0.018, abs(q.x)) * step(0.35, fract(z * 0.25)) * (1.0 - fx);
+    c += base * 0.30 * line * lampGlow(z, CE + 1.0);
+    float wr = ss(0.02 + fwidth(q.x), 0.0, abs(abs(q2.x) - WX)) ;        // the wall strip mirrored at the kerb
+    c += acc * 0.10 * fres * wr;
+  } else {                                                               // walls: cast panels with joints, a dado, one thin strip of light
+    float y = q.y;
+    float joint = ss(0.012 + aw, 0.004, abs(fract(z / 1.0 + 0.5) - 0.5));
+    float panel = 0.86 + 0.14 * n21(vec2(floor(z), floor(y * 1.2) + 3.0)) ;
+    float lit = lampGlow(z, CE - y + 0.05);
+    c = base * panel * (0.040 + 0.95 * lit * lamp);
+    c *= 1.0 - 0.6 * joint;
+    float dado = ss(-0.38, -0.42, y);
+    c = mix(c, c * 0.45, dado);
+    float sy = fwidth(y) + 1e-4, y0 = mix(0.02, -0.55, fx);
+    float strip = ss(0.022 + sy, 0.010, abs(y - y0));
+    c += acc * (0.10 * exp(-abs(y - y0) * 9.0));                       // its spill on the concrete
+    c = mix(c, acc * 1.5, strip);
+  }
+  float fog = 1.0 - exp(-t * 0.050);
+  vec3 far = lin(cHaze) * (0.34 + 0.10 * uEnergy);
+  c = mix(c, far, fog);
+  return c;
+}
+
+// ---- style 1: light wall. A steel back wall WALLZ away, a truss frame with upright tubes, a polished floor.
+const float WALLZ = 7.5;
+float baseY() { return uHZ + uF / WALLZ; }
+float tubeLevel(float i) {                     // how bright tube i is: two slow waves crossing, never fully dark
+  float a = 0.5 + 0.5 * sin(i * 0.42 - uT * 0.55), b = 0.5 + 0.5 * sin(i * 0.17 + uT * 0.31 + 1.7);
+  return 0.16 + 0.84 * pow(a * 0.6 + b * 0.4, 1.6);
+}
+vec3 lightWall(vec2 q, float soft) {           // soft > 0: the floor's blurred mirror of it
+  float cx = uRes.x * 0.5, by = baseY();
+  float k = 0.75 + 0.25 * uEnergy;
+  vec3 lamp = lin(cLamp) * k, base = lin(cWall);
+  const float SP = 90.0;
+  float u = (q.x - cx) / SP, i = floor(u + 0.5), fx = (u - i) * SP;
+  float top = 96.0, bot = by - 54.0;
+  float inY = ss(top - 2.0 - soft, top + 2.0 + soft, q.y) * ss(bot + 2.0 + soft, bot - 2.0 - soft, q.y);
+  // glow on the steel: the three nearest tubes
+  float glow = 0.0;
+  for (int j = -2; j <= 2; j++) { float dx = fx - float(j) * SP; glow += tubeLevel(i + float(j)) * exp(-dx * dx / (2.0 * 34.0 * 34.0)); }
+  float flute = 0.80 + 0.20 * cos(q.x * 2.0 * PI / 15.0);                // corrugated sheet
+  float seam = 1.0 - 0.35 * ss(2.5, 0.8, abs(fract(q.y / 236.0 + 0.2) - 0.5) * 236.0);
+  vec3 c = base * flute * seam * (0.040 + 0.55 * glow * inY * lamp + 0.10 * glow * lamp);
+  // truss: two rails and uprights between every fourth tube, dark against the glow
+  float rail = max(ss(7.0 + soft, 5.0, abs(q.y - (top - 26.0))), ss(7.0 + soft, 5.0, abs(q.y - (bot + 26.0))));
+  float post = ss(5.0 + soft, 3.5, abs((fract(u / 4.0 + 0.125) - 0.5) * 4.0 * SP)) * ss(top - 34.0, top - 30.0, q.y) * ss(bot + 34.0, bot + 30.0, q.y);
+  c = mix(c, vec3(0.006, 0.007, 0.008) + lamp * 0.012 * glow, max(rail, post));
+  float tube = ss(5.0 + soft, 2.6, abs(fx)) * inY;
+  c = mix(c, mix(lin(cAccent), lamp, 0.35) * (0.25 + 1.75 * tubeLevel(i)) * k, tube);
+  c += lin(cHaze) * 0.030 * glow * ss(by, by - 420.0, q.y) * ss(0.0, 300.0, q.y);
+  return c;
+}
+vec3 warehouse(vec2 p) {
+  float cx = uRes.x * 0.5, by = baseY();
+  if (p.y < by) return lightWall(p, 0.0);
+  float dy = max(p.y - uHZ, 0.35), depth = uF / dy, X = (p.x - cx) / dy + uCamX;
+  vec2 T = vec2(X, depth) / 0.9; vec2 f = fract(T), fw = fwidth(T);
+  float joint = max(ss(0.012 + fw.x, 0.004, min(f.x, 1.0 - f.x)), ss(0.012 + fw.y, 0.004, min(f.y, 1.0 - f.y))) * (1.0 - ss(0.15, 0.5, max(fw.x, fw.y)));
+  float sinT = 1.0 / length(vec3(X - uCamX, 1.0, depth));
+  float fres = 0.05 + 0.95 * pow(1.0 - sinT, 5.0);
+  float my = 2.0 * by - p.y;
+  vec3 refl = (lightWall(vec2(p.x, my), 3.0) + lightWall(vec2(p.x - 7.0, my - 9.0), 6.0) + lightWall(vec2(p.x + 7.0, my + 9.0), 6.0)) / 3.0;
+  float wear = 0.75 + 0.25 * n21(vec2(X * 3.0, depth * 3.0));
+  vec3 c = lin(cGround) + refl * fres * 0.85 * wear;
+  c *= 1.0 - 0.5 * joint;
+  c = mix(c, lin(cHaze) * 0.06, 1.0 - exp(-depth * 0.07));
+  return c;
+}
+
+// ---- style 2: dish array at dusk. Sky gradient, thin cloud bands, a far ridge, three dishes in silhouette, a wet flat.
+float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+// one dish, foot at b, size s (pixels per unit), bowl turned by ang. x: silhouette cover, y: rim light
+vec2 dish(vec2 q, vec2 b, float s, float ang) {
+  vec2 d = (q - b) / s; d.y = -d.y;                                      // y up, foot at the origin
+  float px = 1.2 / s;
+  float ped = ss(px, 0.0, max(abs(d.x) - mix(0.085, 0.045, clamp(d.y / 0.62, 0.0, 1.0)), max(-d.y, d.y - 0.62)));
+  float foot = ss(px, 0.0, max(abs(d.x) - 0.16, abs(d.y - 0.012) - 0.012));
+  vec2 c0 = vec2(0.0, 0.66);
+  float ca = cos(ang), sa = sin(ang);
+  vec2 e = d - c0; vec2 uvw = vec2(ca * e.x - sa * e.y, sa * e.x + ca * e.y);   // u across the bowl, w along its axis
+  const float R = 0.50, K = 0.62;
+  float par = K * uvw.x * uvw.x;
+  float bowl = ss(px, 0.0, max(par - uvw.y - 0.02, max(uvw.y - K * R * R, abs(uvw.x) - R)));
+  float fz = K * R * R + 0.30;                                            // the feed, held by two struts from the rim
+  float strut = ss(0.010 + px, 0.010, min(sdSeg(uvw, vec2(-R, K * R * R), vec2(0.0, fz)), sdSeg(uvw, vec2(R, K * R * R), vec2(0.0, fz))));
+  float feed = ss(0.035 + px, 0.035, length(uvw - vec2(0.0, fz)));
+  float yoke = ss(px, 0.0, max(abs(uvw.x) - 0.10, abs(uvw.y + 0.05) - 0.07));
+  float cover = max(max(ped, foot), max(max(bowl, yoke), max(strut, feed)));
+  float back = ss(0.016 + px, 0.004, abs(par - uvw.y - 0.02)) * step(abs(uvw.x), R) ;   // the bowl's back edge catches the horizon
+  float rim = back * ss(-0.6, 0.6, -uvw.x * sa + 0.2) + 0.35 * ss(0.012 + px, 0.0, abs(abs(d.x) - mix(0.085, 0.045, clamp(d.y / 0.62, 0.0, 1.0)))) * step(0.0, d.y) * step(d.y, 0.62) * step(0.0, d.x);
+  return vec2(cover, rim * cover);
+}
+vec3 duskSky(vec2 p) {
+  float h = clamp((uHZ - p.y) / uHZ, -0.2, 1.2);
+  vec3 c = skyGrad(max(h, 0.0));
+  float glow = exp(-max(h, 0.0) * 9.0);
+  c += lin(cLamp) * 0.20 * glow * (1.0 + 0.05 * uKick);
+  // thin cloud bands, lit from below near the horizon
+  float n = fbm(vec2(p.x * 0.0016 + uT * 0.004, p.y * 0.011 + 3.0));
+  float band = ss(0.50, 0.72, n) * ss(0.02, 0.22, h) * ss(0.95, 0.45, h);
+  c = mix(c, mix(lin(cHaze) * 0.75, lin(cSkyTop) * 0.5, ss(0.10, 0.60, h)), band * 0.55);
+  return c;
+}
+vec3 dusk(vec2 p) {
+  float cx = uRes.x * 0.5;
+  vec3 dark = lin(cWall);
+  if (p.y < uHZ) {
+    vec3 c = duskSky(p);
+    float h = uHZ - p.y;
+    float r1 = 20.0 + 46.0 * ridge(p.x / 520.0 + 4.0);                   // far ridge, hazed
+    c = mix(c, mix(dark, lin(cHaze) * 0.55, 0.55), ss(r1 + 1.5, r1 - 1.5, h));
+    vec2 d3 = dish(p, vec2(cx - 372.0, uHZ + 2.0), 230.0, 0.55);         // far, small
+    vec2 d2 = dish(p, vec2(cx - 40.0, uHZ + 4.0), 360.0, 0.55);
+    vec2 d1 = dish(p, vec2(cx + 310.0, uHZ + 10.0), 640.0, 0.55);        // near, tall: its bowl stands above the lanes
+    c = mix(c, mix(dark, lin(cHaze) * 0.5, 0.30), d3.x); c += lin(cLamp) * 0.25 * d3.y;
+    c = mix(c, mix(dark, lin(cHaze) * 0.5, 0.14), d2.x); c += lin(cLamp) * 0.40 * d2.y;
+    c = mix(c, dark, d1.x); c += lin(cLamp) * 0.60 * d1.y;
+    float bl = step(0.5, fract(uT * 0.5)) ;                              // one warning light on the near feed, slow
+    return c;
+  }
+  float dy = max(p.y - uHZ, 0.35), depth = uF / dy, X = (p.x - cx) / dy + uCamX;
+  float sinT = 1.0 / length(vec3(X - uCamX, 1.0, depth));
+  float fres = 0.05 + 0.95 * pow(1.0 - sinT, 5.0);
+  vec2 m = vec2(p.x + 5.0 * sin(depth * 9.0 + X * 4.0) * ss(6.0, 1.0, depth), 2.0 * uHZ - p.y);
+  vec3 refl = duskSky(m);
+  vec2 dd = dish(m, vec2(cx + 310.0, uHZ + 10.0), 640.0, 0.55);
+  refl = mix(refl, lin(cWall), dd.x);
+  float wet = 0.45 + 0.55 * ss(0.42, 0.62, n21(vec2(X * 1.3, depth * 0.9)));   // standing water in patches
+  vec3 c = lin(cGround) * (1.0 + 2.0 * exp(-depth * 0.12)) + refl * fres * 0.9 * wet;
+  // a service track to the array: two rails catching the sky
+  float aa = fwidth(X) + 1e-4;
+  float rail = ss(0.012 + aa, 0.004, abs(abs(X) - 0.20));
+  c += lin(cAccent) * 0.10 * rail * ss(40.0, 3.0, depth);
+  float tie = ss(0.06 + fwidth(depth), 0.02, abs(fract(depth * 2.0) - 0.5)) * step(abs(X), 0.27) * ss(8.0, 2.0, depth);
+  c = mix(c, c * 0.55, tie);
+  c = mix(c, lin(cHaze) * 0.30, (1.0 - exp(-depth * 0.045)) * 0.8);
+  return c;
+}
+
+// ---- styles 4-6: second round of the underpass. One family of lines per surface, nothing bright on the centre axis,
+// the accent strip below eye level so it runs to the vanishing point as a diagonal.
+const float KX = 1.22, KH = 0.13;             // where the raised walkway starts, and its height
+vec3 hazeMix(vec3 c, float t) { return mix(c, lin(cHaze) * (0.34 + 0.10 * uEnergy), 1.0 - exp(-t * 0.050)); }
+float seg(float z, float per, float on) {     // 1 inside the lit part of a row of fixtures: per = spacing, on = lit fraction
+  float f = fract(z / per), a = fwidth(z) / per + 1e-3;
+  return ss(0.0, a, f) * ss(on + a, on, f);
+}
+float band(float x, float c, float w, float a) { return ss(w + a, w, abs(x - c)); }
+float boards(float x, float z) { return 0.82 + 0.10 * n21(vec2(x * 6.0, z * 0.5)) + 0.16 * (fbm(vec2(x * 1.3, z * 0.45)) - 0.5); }
+float asphalt(float x, float z) { return 0.62 + 0.30 * fbm(vec2(x * 2.2, z * 1.1)) + 0.14 * n21(vec2(x * 9.0, z * 4.0)); }
+float fresnel(vec3 rd) { return 0.04 + 0.96 * pow(1.0 - min(-rd.y / length(rd), 1.0), 5.0); }
+
+// style 4: box section, a recessed light channel in each top corner, ceiling beams, a wet road that mirrors the two channels
+vec3 cove(vec2 p) {
+  vec3 rd = vec3((p.x - uRes.x * 0.5) / uF, (uHZ - p.y) / uF, 1.0);
+  float travel = uCamZ, k = 0.78 + 0.22 * uEnergy;
+  vec3 lamp = lin(cLamp) * k, acc = lin(cAccent) * k, base = lin(cWall);
+  float sx = rd.x < 0.0 ? -1.0 : 1.0, ax = max(abs(rd.x), 1e-5);
+  float tw = (WX - sx * uCamX) / ax, tk = (KX - sx * uCamX) / ax;
+  float t; int id;                                                       // 0 ceiling, 1 wall, 2 road, 3 kerb face, 4 walkway
+  if (rd.y > 0.0) { float tc = CE / max(rd.y, 1e-5); if (tc < tw) { t = tc; id = 0; } else { t = tw; id = 1; } }
+  else {
+    float ry = max(-rd.y, 1e-5), tf = 1.0 / ry, tp = (1.0 - KH) / ry;
+    if (tf <= tk) { t = tf; id = 2; }
+    else if (tk * ry > 1.0 - KH) { t = tk; id = 3; }
+    else if (tp < tw) { t = tp; id = 4; }
+    else { t = tw; id = 1; }
+  }
+  vec3 q = vec3(uCamX, 0.0, 0.0) + rd * t; float z = q.z + travel, X = abs(q.x);
+  float az = fwidth(z) + 1e-4, axw = fwidth(q.x) + 1e-4;
+  float dz = abs(fract(z / 2.0 + 0.5) - 0.5) * 2.0;                      // distance to the nearest beam (one every 2)
+  float lit = seg(z - 0.17, 2.0, 0.83);                                  // fixtures run between the beams
+  float gz = 0.78 + 0.22 * ss(0.15, 0.9, dz);
+  vec3 c;
+  if (id == 0) {
+    float d = max(1.28 - X, 0.0), il = 1.0 / (1.0 + d * d * 7.0);
+    c = base * boards(q.x, z) * (0.035 + 0.85 * il * gz) * lamp;
+    // fair-faced concrete: formwork sheets 0.64 wide (no seam on the centre axis), two rows of tie holes per sheet
+    float sxm = abs(fract(q.x / 0.64) - 0.5) * 0.64;
+    c *= 1.0 - 0.22 * ss(0.007 + axw, 0.002, sxm);
+    float hole = ss(0.024 + axw, 0.013, length(vec2(abs(sxm - 0.16), abs(fract(z / 0.5) - 0.5) * 0.5)));
+    c *= 1.0 - 0.42 * hole * ss(0.30, 0.36, dz);
+    // beams with depth: the face towards the camera catches the channels' light, the soffit is dark, a soft shadow behind
+    float sz = (fract(z / 2.0 + 0.5) - 0.5) * 2.0;
+    float soffit = ss(0.15 + az, 0.14, abs(sz));
+    float face = ss(-0.25 - az, -0.24, sz) * ss(-0.14, -0.15 - az, sz);
+    c = mix(c, base * lamp * (0.05 + 0.50 * il), face);
+    c = mix(c, base * lamp * (0.012 + 0.10 * il), soffit);
+    c *= 1.0 - 0.35 * ss(0.34, 0.15, sz) * step(0.15, sz);
+    float ch = ss(1.28 - axw, 1.30, X) * ss(1.50 + axw, 1.48, X);
+    c = mix(c, lamp * (0.12 + 1.78 * lit), ch);
+    c = mix(c, base * 0.015, band(X, 1.265, 0.012, axw));
+  } else if (id == 1) {
+    float y = q.y, ay = fwidth(y) + 1e-4;
+    float il = 1.0 / (1.0 + pow((CE - y) / 0.85, 2.0));
+    float clad = ss(0.80 + ay, 0.78, y);                                 // enamel panels below, bare concrete above
+    float pj = max(ss(0.012 + az, 0.004, abs(fract(z + 0.5) - 0.5)), ss(0.010 + ay, 0.003, abs(y - 0.14)));
+    float tone = 0.88 + 0.12 * h21(vec2(floor(z), step(0.14, y)));
+    vec3 raw = base * boards(y * 2.0, z) * 0.55;
+    vec3 pan = base * tone * (0.92 + 0.08 * n21(vec2(z * 0.7, y * 3.0)));
+    c = mix(raw, pan, clad) * (0.035 + 0.90 * il * gz) * lamp;
+    c *= 1.0 - 0.55 * pj * clad;
+    c += lamp * 0.035 * gz * clad * ss(-0.2, 0.78, y);
+    float fixd = ss(0.016 + az, 0.008, length(vec2(abs(abs(fract(z + 0.5) - 0.5) - 0.07), abs(abs(y - 0.14) - 0.07))));
+    c *= 1.0 - 0.5 * fixd;
+    c = mix(c, c * 0.3, band(y, 0.80, 0.014, ay));
+    c *= 0.50 + 0.50 * ss(-0.87, -0.66, y);
+    c += acc * 0.09 * exp(-abs(y + 0.55) * 8.0);
+    c = mix(c, acc * 1.5, band(y, -0.55, 0.012, ay));
+  } else if (id == 2) {
+    float rough = asphalt(q.x, z);
+    float il = 0.30 + 0.70 * ss(0.1, 1.2, X);
+    c = lin(cGround) + base * 0.15 * il * gz * rough * lamp;
+    float track = band(X, 0.55, 0.16, 0.14);                             // wheel paths, worn smoother
+    vec3 r = vec3(rd.x, -rd.y, rd.z); vec3 q2 = q + r * ((CE + 1.0) / r.y);
+    float xr = abs(q2.x);
+    float m = ss(0.55, 1.40, xr) * ss(2.60, 1.40, xr) * (0.80 + 0.20 * cos((q2.z + travel) * PI));
+    c += lamp * m * fresnel(rd) * 0.34 * rough * (0.75 + 0.5 * track);
+    c *= 0.55 + 0.45 * ss(KX, KX - 0.16, X);
+  } else if (id == 3) {
+    c = base * lamp * 0.07 * gz;
+    c += base * lamp * 0.10 * gz * band(q.y, -(1.0 - KH), 0.014, fwidth(q.y) + 1e-4);
+  } else {
+    c = base * boards(q.x * 2.0, z) * lamp * 0.15 * gz * (0.55 + 0.45 * ss(KX, WX, X));
+    c += acc * 0.05 * exp(-(WX - X) * 7.0);
+  }
+  return hazeMix(c, t);
+}
+
+// style 5: bored tube. Precast lining rings with staggered segments and bolt pockets, two rows of fixtures up in the arch, a dry road
+const float TR = 1.85, TY = -0.10, RING = 1.2, SEGA = 0.62832;
+vec3 tube(vec2 p) {
+  vec3 rd = vec3((p.x - uRes.x * 0.5) / uF, (uHZ - p.y) / uF, 1.0);
+  float travel = uCamZ, k = 0.78 + 0.22 * uEnergy;
+  vec3 lamp = lin(cLamp) * k, acc = lin(cAccent) * k, base = lin(cWall);
+  float sx = rd.x < 0.0 ? -1.0 : 1.0, ax = max(abs(rd.x), 1e-5);
+  float qa = dot(rd.xy, rd.xy), qb = 2.0 * (uCamX * rd.x - TY * rd.y), qc = uCamX * uCamX + TY * TY - TR * TR;
+  float ta = qa > 1e-9 ? (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa) : 1e5;
+  float tk = (KX - sx * uCamX) / ax;
+  float t = ta; int id = 1;                                              // 1 lining, 2 road, 3 kerb face, 4 walkway
+  if (rd.y < 0.0) {
+    float ry = max(-rd.y, 1e-5), tf = 1.0 / ry, tp = (1.0 - KH) / ry;
+    if (tf <= tk) { t = tf; id = 2; }
+    else if (tk < ta && tk * ry > 1.0 - KH) { t = tk; id = 3; }
+    else if (tp < ta) { t = tp; id = 4; }
+  }
+  vec3 q = vec3(uCamX, 0.0, 0.0) + rd * t; float z = q.z + travel, X = abs(q.x);
+  float az = fwidth(z) + 1e-4;
+  float lit = seg(z - 0.36, 2.4, 0.70);
+  float dz = abs(fract((z - 0.36) / 2.4 - 0.35 + 0.5) - 0.5) * 2.4;       // distance from the middle of the nearest fixture
+  float gz = 0.74 + 0.26 * ss(1.2, 0.3, dz);
+  vec3 c;
+  if (id == 1) {
+    float th = atan(q.x, q.y - TY), ath = abs(th), ah = fwidth(th) + 1e-4;
+    float ri = floor(z / RING), u = fract(z / RING);
+    float sv = th / SEGA + 0.5 * mod(ri, 2.0), si = floor(sv), w = fract(sv);
+    float pu = min(u, 1.0 - u), pw = min(w, 1.0 - w);
+    float tone = 0.86 + 0.14 * h21(vec2(ri, si));
+    float jr = ss(0.010 + az / RING, 0.003, pu), js = ss(0.012 + ah / SEGA, 0.004, pw);
+    float pocket = ss(0.050, 0.036, abs(pu - 0.11)) * ss(0.060, 0.045, abs(pw - 0.17));
+    float il = 1.0 / (1.0 + pow((ath - 0.62) / 0.46, 2.0));
+    float stain = 0.86 + 0.34 * (fbm(vec2(th * 2.0, z * 0.35)) - 0.5);
+    float paint = ss(1.16 - ah, 1.18, ath);                              // the lower lining is painted lighter
+    c = base * tone * stain * (0.035 + 0.92 * il * gz) * lamp * (0.80 + 0.75 * paint);
+    c *= 1.0 - 0.60 * max(jr, js);
+    c *= 1.0 - 0.60 * pocket * (1.0 - paint * 0.5);
+    float cab = max(band(ath, 1.10, 0.010, ah), band(ath, 1.05, 0.007, ah));   // cables above the paint line
+    c = mix(c, c * 0.22, cab);
+    float brk = ss(0.03 + az / RING, 0.015, pu) * ss(1.02 - ah, 1.03, ath) * ss(1.13 + ah, 1.12, ath);
+    c = mix(c, c * 0.25, brk);
+    float house = band(ath, 0.62, 0.052, ah), fx = band(ath, 0.62, 0.034, ah);
+    c = mix(c, base * 0.012, house);
+    c = mix(c, lamp * (0.10 + 1.80 * lit), fx);
+    c += acc * 0.09 * exp(-abs(ath - 1.80) * 9.0);
+    c = mix(c, acc * 1.5, band(ath, 1.80, 0.007, ah));
+  } else if (id == 2) {
+    float rough = asphalt(q.x, z);
+    float il = 0.55 + 0.45 * ss(0.0, 1.1, X);
+    float track = band(X, 0.55, 0.16, 0.16);
+    c = lin(cGround) + base * 0.20 * il * gz * rough * (1.0 - 0.25 * track) * lamp;
+    float edge = band(X, 1.06, 0.028, fwidth(q.x) + 1e-4);
+    c += base * 0.20 * edge * il * gz * lamp * (0.5 + 0.5 * rough);
+    c += lamp * fresnel(rd) * 0.10 * rough * ss(1.1, 0.3, abs(X - 0.55));
+  } else if (id == 3) {
+    c = base * lamp * 0.07 * gz;
+    c += base * lamp * 0.10 * gz * band(q.y, -(1.0 - KH), 0.014, fwidth(q.y) + 1e-4);
+  } else {
+    c = base * boards(q.x * 2.0, z) * lamp * 0.17 * gz;
+    c += acc * 0.05 * exp(-(1.68 - X) * 7.0);
+  }
+  return hazeMix(c, t);
+}
+
+// style 6: a columned hall. The camera runs down the nave; square light panels in two rows overhead, a lit aisle behind each row of columns
+const float CX0 = 1.45, CX1 = 1.85, CD = 0.20, BAY = 2.0, BW = 3.60, SOF = 1.08;
+vec3 hall(vec2 p) {
+  vec3 rd = vec3((p.x - uRes.x * 0.5) / uF, (uHZ - p.y) / uF, 1.0);
+  float travel = uCamZ, k = 0.78 + 0.22 * uEnergy;
+  vec3 lamp = lin(cLamp) * k, acc = lin(cAccent) * k, base = lin(cWall);
+  float sx = rd.x < 0.0 ? -1.0 : 1.0, ax = max(abs(rd.x), 1e-5);
+  float tbw = (BW - sx * uCamX) / ax;
+  float t; int id;                                                       // 0 nave ceiling, 1 back wall, 2 floor, 5 beam soffit, 6 beam face, 7 aisle ceiling, 8 column
+  if (rd.y > 0.0) {
+    float ry = max(rd.y, 1e-5), tc = CE / ry, ts = SOF / ry;
+    float xs = abs(uCamX + rd.x * ts), xc = abs(uCamX + rd.x * tc);
+    if (xs >= 1.40 && xs <= 1.90) { t = ts; id = 5; }
+    else if (xs < 1.40 && xc < 1.40) { t = tc; id = 0; }
+    else if (xs < 1.40) { t = (1.40 - sx * uCamX) / ax; id = 6; }
+    else if (tc < tbw) { t = tc; id = 7; }
+    else { t = tbw; id = 1; }
+  } else {
+    float tf = 1.0 / max(-rd.y, 1e-5);
+    if (tf < tbw) { t = tf; id = 2; } else { t = tbw; id = 1; }
+  }
+  float tx0 = (CX0 - sx * uCamX) / ax, tx1 = (CX1 - sx * uCamX) / ax, front = 0.0;
+  float z0 = floor(travel / BAY) * BAY - travel;
+  for (int j = 0; j < 20; j++) {
+    float zc = z0 + float(j) * BAY;
+    float tn = max(tx0, zc - CD), tfar = min(tx1, zc + CD);
+    if (tn < tfar && tn > 0.0 && tn < t) { t = tn; id = 8; front = tx0 > zc - CD ? 0.0 : 1.0; }
+  }
+  vec3 q = vec3(uCamX, 0.0, 0.0) + rd * t; float z = q.z + travel, X = abs(q.x);
+  float az = fwidth(z) + 1e-4, axw = fwidth(q.x) + 1e-4;
+  float dz = abs(fract(z / BAY + 0.5) - 0.5) * BAY;                      // distance to the nearest column line
+  float gz = 0.70 + 0.30 * ss(0.2, 0.9, dz);
+  vec3 c;
+  if (id == 0) {
+    float il = 0.55 + 0.45 * ss(1.4, 0.4, abs(X - 0.75));
+    c = base * boards(q.x, z) * (0.035 + 0.55 * il * gz) * lamp;
+    float beam = ss(0.22 + az, 0.20, dz);                                // cross beams on the column lines
+    c = mix(c, c * 0.30, beam);
+    float spine = ss(0.21 + axw, 0.19, X);                               // a duct down the middle
+    c = mix(c, c * 0.35, spine);
+    c = mix(c, c * 2.0, band(X, 0.19, 0.010, axw) * 0.6);
+    float pan = ss(0.40 - axw, 0.42, X) * ss(1.12 + axw, 1.10, X) * ss(0.42 - az, 0.44, dz);   // light panels, one each side per bay
+    float frame = ss(0.36 - axw, 0.38, X) * ss(1.16 + axw, 1.14, X) * ss(0.38 - az, 0.40, dz);
+    c = mix(c, base * 0.012, frame);
+    float grid = 1.0 - 0.10 * max(ss(0.012 + axw, 0.004, abs(X - 0.76)), ss(0.012 + az, 0.004, abs(dz - 0.72)));
+    c = mix(c, lamp * 0.50 * grid, pan);
+  } else if (id == 5 || id == 6) {
+    c = base * lamp * (id == 5 ? 0.030 : 0.055) * (0.8 + 0.2 * n21(vec2(z * 0.6, q.y * 5.0)));
+  } else if (id == 7) {
+    float d = abs(X - 2.75), il = 1.0 / (1.0 + d * d * 6.0);
+    c = base * boards(q.x, z) * (0.03 + 0.60 * il) * lamp;
+    c = mix(c, lamp * 1.5, band(X, 2.75, 0.035, axw));
+  } else if (id == 1) {
+    float y = q.y, ay = fwidth(y) + 1e-4;
+    float il = 1.0 / (1.0 + pow((CE - y) / 1.1, 2.0));
+    float pj = max(ss(0.014 + az, 0.005, abs(fract(z + 0.5) - 0.5)), ss(0.012 + ay, 0.004, abs(y - 0.30)));
+    float tone = 0.86 + 0.14 * h21(vec2(floor(z), step(0.30, y)));
+    c = base * tone * (0.04 + 0.75 * il) * lamp * (1.0 - 0.5 * pj);
+    c += acc * 0.12 * exp(-abs(y + 0.55) * 6.0);
+    c = mix(c, acc * 1.5, band(y, -0.55, 0.016, ay));
+  } else if (id == 2) {
+    float rough = 0.70 + 0.30 * fbm(vec2(q.x * 1.6, z * 0.8));           // sealed concrete: soft sheen, no markings
+    float nave = ss(1.9, 1.3, X);
+    float il = mix(0.55 + 0.45 / (1.0 + pow((X - 2.75) * 1.2, 2.0)), 0.30 + 0.40 * gz, nave);
+    c = lin(cGround) + base * 0.20 * il * rough * lamp;
+    vec3 r = vec3(rd.x, -rd.y, rd.z); vec3 q2 = q + r * ((CE + 1.0) / r.y);
+    float x2 = abs(q2.x + (n21(vec2(q.x * 3.0, z * 0.7)) - 0.5) * 0.5), d2 = abs(fract((q2.z + travel) / BAY + 0.5) - 0.5) * BAY;
+    float m = ss(0.0, 0.75, x2) * ss(1.90, 0.75, x2) * (0.70 + 0.30 * ss(0.15, 0.80, d2));
+    c += lamp * m * fresnel(rd) * 0.30 * rough * nave;
+    float shadow = ss(0.34, 0.20, dz) * ss(1.2, 1.9, X) * ss(2.6, 1.9, X);   // the columns' feet
+    c *= 1.0 - 0.45 * shadow;
+  } else {
+    float y = q.y, ay = fwidth(y) + 1e-4;
+    float il = front > 0.5 ? 0.16 + 0.10 * ss(-1.0, 1.0, y) : 0.26 + 0.30 * ss(-1.0, 1.1, y);
+    float u = front > 0.5 ? X : z;
+    c = base * (0.86 + 0.14 * n21(vec2(u * 5.0, y * 1.2))) * il * lamp;
+    float paintb = ss(-0.38 + ay, -0.40, y);                             // a painted band round the foot
+    c = mix(c, c * 0.40, paintb);
+    c = mix(c, c * 0.25, band(y, -0.39, 0.012, ay));
+    if (front < 0.5) c *= 0.85 + 0.15 * ss(0.0, 0.06, min(fract(z / BAY + 0.5) * BAY - (BAY * 0.5 - CD), (BAY * 0.5 + CD) - fract(z / BAY + 0.5) * BAY));
+  }
+  return hazeMix(c, t);
+}
+
+void main() {
+  vec2 p = vec2(v.x * uRes.x, (1.0 - v.y) * uRes.y) + uJit;
+  vec3 c = uStyle > 5.5 ? hall(p) : uStyle > 4.5 ? tube(p) : uStyle > 3.5 ? cove(p) : uStyle > 2.5 ? tunnel(p, 1.0) : uStyle > 1.5 ? dusk(p) : uStyle > 0.5 ? warehouse(p) : tunnel(p, 0.0);
+  c = max(c, 0.0);
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0, 40.0, 0.0);
+  o = vec4(c * uWgt, uWgt);
+}`;
+
 // ---------- composite: soft scrim behind the lanes (the scene goes out of focus and dark there), UI glows ----------
 const COMP_FS = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
 uniform vec2 uRes;
 uniform sampler2D uScene, uBlur, uSprite;
-uniform vec4 uScrim; uniform float uScrimA, uScrimF, uDim, uBgK, uBgSat, uGlowK, uBand, uBlurK;
+uniform vec4 uScrim; uniform float uScrimA, uScrimF, uDim, uBgK, uBgSat, uGlowK, uBand, uBlurK, uTitleBand;
 float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 vec3 lin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 void main() {
@@ -458,7 +1217,7 @@ void main() {
   vec3 c = mix(texture(uScene, v).rgb, texture(uBlur, v).rgb, soft * min(uScrimA * 1.4, 1.0) * uBlurK);
   c = mix(c, c / (1.0 + c), sMask);                                    // squash highlights or the sun shines through
   c *= 1.0 - uScrimA * sMask;
-  c *= 1.0 - 0.38 * ss(470.0, 230.0, p.y) * ss(0.0, 120.0, p.y);       // a darker band behind the title
+  c *= 1.0 - 0.38 * uTitleBand * ss(470.0, 230.0, p.y) * ss(0.0, 120.0, p.y);       // a darker band behind the title
   c *= uDim;
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uBgSat) * uBgK;
   vec4 sp = texture(uSprite, vec2(v.x, v.y));
@@ -502,7 +1261,7 @@ void main() {
 const FINAL_FS = `#version 300 es
 precision highp float;
 in vec2 v; out vec4 o;
-uniform sampler2D scene, bloom; uniform float bk, ex, seed;
+uniform sampler2D scene, bloom; uniform float bk, ex, seed, vg;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
@@ -514,7 +1273,7 @@ void main() {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c += vec3(0.0042, 0.0017, 0.0095) * (1.0 - l) * (1.0 - l);              // shadows lean indigo instead of dead black
   vec2 q = d * vec2(1.0, 1.25);
-  c *= mix(0.60, 1.0, 1.0 - smoothstep(0.25, 0.80, length(q)));
+  c *= mix(vg, 1.0, 1.0 - smoothstep(0.25, 0.80, length(q)));
   c = pow(c, vec3(1.0 / 2.2));
   float g = h21(gl_FragCoord.xy + seed) + h21(gl_FragCoord.xy * 1.31 + seed * 2.0) - 1.0;
   c += g * (2.2 / 255.0) * (1.0 - 0.5 * l);
@@ -611,7 +1370,8 @@ function create(W, H, presetName, opts) {
     for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
     return { p, u };
   };
-  const sky = prog(SKY_FS), scene = prog(SCENE_FS), comp = prog(COMP_FS), bright = prog(BRIGHT_FS), down = prog(DOWN_FS), up = prog(UP_FS), fin = prog(FINAL_FS);
+  const DISCO = P.shader === "disco", DNB = P.shader === "dnb";
+  const sky = prog(SKY_FS), scene = prog(DNB ? DNB_FS : DISCO ? DISCO_FS : SCENE_FS), comp = prog(COMP_FS), bright = prog(BRIGHT_FS), down = prog(DOWN_FS), up = prog(UP_FS), fin = prog(FINAL_FS);
 
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
@@ -665,7 +1425,7 @@ function create(W, H, presetName, opts) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, o.sprite);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.disable(gl.BLEND);
-    pass(sky, skyRT, [], u => {
+    if (!DISCO && !DNB) pass(sky, skyRT, [], u => {
       gl.uniform2f(u.uRes, W, H); gl.uniform1f(u.uT, o.t); gl.uniform1f(u.uHZ, o.hz);
       gl.uniform1f(u.uSunY, o.sunY); gl.uniform1f(u.uSunR, o.sunR); gl.uniform1f(u.uEnergy, o.energy);
       gl.uniform1f(u.uStars, P.stars); gl.uniform1f(u.uSkyH, SKH); gl.uniform1f(u.uSkyB, SKB); gl.uniform1f(u.uDrift, o.t * 0.004);
@@ -689,6 +1449,8 @@ function create(W, H, presetName, opts) {
         gl.uniform4f(u.uScrim, ...o.scrim); gl.uniform1f(u.uScrimF, o.scrimF); gl.uniform1f(u.uDashCut, o.dashCut || 0);
         gl.uniform1f(u.uBand, o.band ? 1 : 0);
         gl.uniform3f(u.uCar, car.x, car.z, car.tl);
+        if (DNB) gl.uniform1f(u.uStyle, P.style || 0);
+        if (DISCO) { gl.uniform1f(u.uBall, P.ball ? 1 : 0); gl.uniform1f(u.uBallY, P.ballY); gl.uniform1f(u.uBallR, P.ballR); gl.uniform1f(u.uFloorK, P.floorK); gl.uniform1f(u.uWallK, P.wallK == null ? 1 : P.wallK); gl.uniform1f(u.uWallStyle, P.wallStyle || 0); gl.uniform1f(u.uCeil, P.ceil == null ? 0.22 : P.ceil); gl.uniform1f(u.uArchY, P.archY || 470); gl.uniform1f(u.uWallVar, P.wallVar || 0); }
         colors(u);
       });
     }
@@ -707,6 +1469,7 @@ function create(W, H, presetName, opts) {
       gl.uniform4f(u.uScrim, ...o.scrim); gl.uniform1f(u.uScrimA, o.scrimA); gl.uniform1f(u.uScrimF, o.scrimF);
       gl.uniform1f(u.uDim, o.dim); gl.uniform1f(u.uGlowK, 2.2);
       gl.uniform1f(u.uBand, o.band ? 1 : 0); gl.uniform1f(u.uBlurK, o.blurK == null ? 1 : o.blurK);
+      gl.uniform1f(u.uTitleBand, o.titleBand == null ? 1 : o.titleBand);
       gl.uniform1f(u.uBgK, o.bgK == null ? 1 : o.bgK); gl.uniform1f(u.uBgSat, o.bgSat == null ? 1 : o.bgSat);
     });
     pass(bright, mips[0], [["t", compRT.t]], u => gl.uniform1f(u.th, 1.0));
@@ -717,7 +1480,7 @@ function create(W, H, presetName, opts) {
       pass(up, mips[i], [["t", mips[i + 1].t]], u => gl.uniform2f(u.px, 1 / mips[i + 1].w, 1 / mips[i + 1].h));
     gl.disable(gl.BLEND);
     pass(fin, null, [["scene", compRT.t], ["bloom", mips[0].t]], u => {
-      gl.uniform1f(u.bk, P.bloom * (o.bloomK == null ? 1 : o.bloomK)); gl.uniform1f(u.ex, P.exposure); gl.uniform1f(u.seed, (o.t * 997) % 113);
+      gl.uniform1f(u.bk, P.bloom * (o.bloomK == null ? 1 : o.bloomK)); gl.uniform1f(u.ex, P.exposure); gl.uniform1f(u.seed, (o.t * 997) % 113); gl.uniform1f(u.vg, P.vig == null ? 0.6 : P.vig);
     });
     return cv;
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 WSL 里启动曲风探针网页服务（由 start.bat 调用）
+# 在 WSL 里启动夜棱镜网页服务（由 start.bat 调用）
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="$HOME/.venvs/genre-probe/bin/python"
