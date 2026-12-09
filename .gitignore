@@ -1,9 +1,22 @@
-# 模型权重：体积大（几 GB），而且许可大多不允许转发，按 README 自己下载
-/models/
-# 打包输出：python tools/build_web.py 生成
-/dist/
+# 大文件、有版权或私密的数据：只留在本机
+/training/data/
+/media/
+/archive/
+/video/projects/
+/app/backend/models/
+/app/frontend/dist/
+
+# 自动生成
 __pycache__/
 *.pyc
 server.log
-# 标志的设计稿：只留在本地
-brand/*-draft.png
+/app/brand/*-draft.png
+
+# 防止凭据进仓库
+*cookies*.txt
+.env
+
+# 本机工具状态
+/.claude/
+/.flowboard/
+/genre-probe/
