@@ -1,7 +1,7 @@
 """网页版对照用：用本地版 analyze.py 分析一个文件夹里的歌，结果存成 JSON（文件名 → 结果）。
 网页版（tools/serve_web.py --songs 同一个文件夹）在浏览器里跑出来的结果用 tests/web_compare.py 对比。
 
-WSL 里运行：python tests/web_reference.py ../songs 输出.json
+WSL 里运行：python app/backend/tests/web_reference.py media/songs 输出.json（在项目根目录）
 """
 from __future__ import annotations
 

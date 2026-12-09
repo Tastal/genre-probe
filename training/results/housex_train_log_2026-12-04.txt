@@ -1,0 +1,34 @@
+[   INFO   ] MusicExtractorSVM: no classifier models were configured by default
+0 1035
+100 1035
+200 1035
+300 1035
+400 1035
+500 1035
+600 1035
+700 1035
+800 1035
+900 1035
+1000 1035
+1035 个片段，时长中位数 189.4 秒（115.1–372.4），各类：{np.str_('bass_house'): 154, np.str_('bigroom'): 110, np.str_('deep_house'): 94, np.str_('future_house'): 188, np.str_('future_rave'): 118, np.str_('progressive_house'): 176, np.str_('slap_house'): 103, np.str_('techno'): 92}
+673 个艺人
+  C=0.003  验证集 79.6%   5 折 79.7%
+  C=0.01   验证集 84.5%   5 折 79.0%
+  C=0.03   验证集 86.4%   5 折 78.9%
+  C=0.1    验证集 86.4%   5 折 79.2%
+  C=0.3    验证集 85.4%   5 折 79.1%
+
+选 C=0.003：验证集 79.6%，5 折 79.7%。各类（5 折）：
+  progressive_house   87% (153/176)  错成: future_house 14, bigroom 5, deep_house 3
+  bigroom             85% (94/110)  错成: progressive_house 5, future_house 5, bass_house 4
+  slap_house          81% (83/103)  错成: future_house 11, deep_house 6, future_rave 2
+  future_rave         80% (94/118)  错成: bass_house 9, future_house 5, bigroom 4
+  bass_house          79% (121/154)  错成: future_house 17, techno 6, bigroom 5
+  future_house        76% (143/188)  错成: progressive_house 19, bass_house 9, deep_house 6
+  techno              74% (68/92)  错成: bass_house 10, deep_house 5, future_house 5
+  deep_house          73% (69/94)  错成: slap_house 8, techno 6, future_house 5
+  最高概率 ≥ 40%：占 93%，其中对的 82%
+  最高概率 ≥ 50%：占 83%，其中对的 86%
+  最高概率 ≥ 60%：占 69%，其中对的 90%
+  最高概率 ≥ 70%：占 56%，其中对的 93%
+已保存 /mnt/d/Tag Music Player/genre-probe/models/house_sub_head.npz

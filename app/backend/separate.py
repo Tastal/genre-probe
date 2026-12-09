@@ -43,7 +43,7 @@ CHILD_LABELS = {
     "bass.sub": "超低频", "bass.mid": "中频贝斯",
     "other.guitar": "吉他", "other.piano": "钢琴 / 键盘", "other.synth": "合成器及其他",
 }
-# 一层要不要单独列出来（数值来自 tests/bench_stems.py 在 8 首歌上的实测）：
+# 一层要不要单独列出来（数值来自 app/backend/tests/bench_stems.py 在 8 首歌上的实测）：
 QUIET_DB = -40.0         # 半秒一段，比整首歌较响处低 40 dB 以内才算“这半秒有声音”
 MIN_ACTIVE = 0.05        # 有声音的时间至少占全曲 5%……
 MIN_ACTIVE_SEC = 12.0    # ……或者累计至少 12 秒（比如只在过门出现的通鼓）

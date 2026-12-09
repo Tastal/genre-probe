@@ -22,8 +22,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent.parent
-SRC = HERE / "brand" / "noxprism-logo.png"
-LOCKUPS = HERE / "brand" / "lockups"   # 带名字的各种排法（透明底，英文名连写 NOXPRISM）
+BRAND = HERE.parent / "brand"          # app/brand
+SRC = BRAND / "noxprism-logo.png"
+LOCKUPS = BRAND / "lockups"   # 带名字的各种排法（透明底，英文名连写 NOXPRISM）
 OUT = HERE / "static"
 
 # 构图（原图坐标）：三棱镜正面是三角形，右边一个窄侧面；一束光从左边射入，在镜里弯一下，从右边射出
@@ -103,7 +104,7 @@ def main() -> None:
     icons[0].save(OUT / "favicon.ico", sizes=[(48, 48), (32, 32), (16, 16)], append_images=icons[1:])
     # 本地版桌面快捷方式的图标：大尺寸用细一点的线，48 及以下和网页小图标一样粗
     app = [favicon_bitmap(fav_view, 28, 18, 20, s) for s in (256, 128, 64)] + [favicon_bitmap(fav_view, 42, 26, 30, s) for s in (48, 32, 24, 16)]
-    app[0].save(HERE / "brand" / "noxprism-app.ico", sizes=[im.size for im in app], append_images=app[1:])
+    app[0].save(BRAND / "noxprism-app.ico", sizes=[im.size for im in app], append_images=app[1:])
 
     logo = Image.open(SRC).convert("RGB")
     logo.crop((290, 253, 990, 953)).resize((180, 180), Image.LANCZOS).save(OUT / "apple-touch-icon.png", optimize=True)

@@ -1,5 +1,5 @@
 """在存好的特征（embed_testset.py 的输出）上试一个新的分类头，看能不能比现在的“细分风格第一名”分得更准。
-在 WSL 里运行：~/.venvs/genre-probe/bin/python tests/probe_testset.py 测试集目录
+在 WSL 里运行：~/.venvs/genre-probe/bin/python training/scripts/probe_testset.py 测试集目录
 做法：逻辑回归，5 折交叉验证，同一个艺人的歌只会出现在同一折里（防止靠认艺人得分）。"""
 import csv, sys
 from collections import Counter, defaultdict

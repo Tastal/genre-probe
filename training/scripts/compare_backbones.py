@@ -1,23 +1,23 @@
 """比较几个更大的预训练音频模型做电音曲风分类，是否比现在用的 Discogs-EffNet 特征更准（纯实验，不改 App）。
 在 WSL 里运行（项目目录下）：
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py check mert muq maest clap   # 先确认模型能加载、权重没漏、同一输入两次结果一样
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py extract maest              # 抽特征：16 kHz
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py extract mert5s mert muq    # 24 kHz，共用一次解码
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py extract clap clap_unfused  # 48 kHz
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py speed                      # 测速度（不含解码；默认全部模型 + EffNet）
-   ~/.venvs/genre-probe/bin/python tests/compare_backbones.py eval                       # 打分、出对比表
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py check mert muq maest clap   # 先确认模型能加载、权重没漏、同一输入两次结果一样
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py extract maest              # 抽特征：16 kHz
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py extract mert5s mert muq    # 24 kHz，共用一次解码
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py extract clap clap_unfused  # 48 kHz
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py speed                      # 测速度（不含解码；默认全部模型 + EffNet）
+   ~/.venvs/genre-probe/bin/python training/scripts/compare_backbones.py eval                       # 打分、出对比表
 
 用到的两个测试集（都已经用 EffNet 抽过特征，EffNet 这一行直接读原来的 embeddings.npz）：
-  testset/housex：HouseX-v2，8 类 House 子风格，1035 个片段；
-  testset/beatport：Beatport EDM Key Dataset 片段，取 eval_testset.py 的 EXPECT 里有大类的曲风、去掉只有 1 首的 Big Room，共 15 类。
+  training/data/housex：HouseX-v2，8 类 House 子风格，1035 个片段；
+  training/data/beatport：Beatport EDM Key Dataset 片段，取 eval_testset.py 的 EXPECT 里有大类的曲风、去掉只有 1 首的 Big Room，共 15 类。
 做法：每首按模型要求的采样率解码，切成固定长度的窗口（MAEST 30 秒；MERT 5 秒 = mert5s，模型卡写的预训练长度，mert 是 10 秒对照；
 MuQ / CLAP 10 秒。最后不足半个窗口的尾巴丢掉，够半个窗口就取最后一整窗），每个窗口取各层输出在时间上的平均，
 整首再对窗口求平均（另存标准差）。
-存到 testset/<数据集>/emb_<模型>.npz（files、mean[首, 层, 维]、std、dur），再跑会跳过已经存过的；中途断了会从 .partial.npz 接着跑。
+存到 training/data/<数据集>/emb_<模型>.npz（files、mean[首, 层, 维]、std、dur），再跑会跳过已经存过的；中途断了会从 .partial.npz 接着跑。
 打分方式和 train_house_head.py、学习曲线脚本一样：按第一个艺人分组的 5 折（StratifiedGroupKFold，random_state=0），
 StandardScaler + 逻辑回归，C 在 0.003/0.01/0.03/0.1/0.3 里挑；HouseX 另算“每类只用 40 首训练”（3 个随机种子）。
 Beatport 还算“大类对”：预测曲风和真实曲风在 EXPECT 里的大类有交集就算对。
-结果（含速度）存到 testset/backbone_compare.json。
+结果（含速度）存到 training/results/backbone_compare.json。
 模型权重下载到 Hugging Face 默认缓存（~/.cache/huggingface），不放 models/。
 MAEST 用的是 Hugging Face 上的 PyTorch 版 mtg-upf/discogs-maest-30s-pw-129e-519l（按名字应对应 Essentia 的 discogs-maest-30s-pw-519l，没逐个比对过权重），
 因为 Essentia 的 TensorFlow 在这台机器上只能用 CPU，而且 essentia.upf.edu 从 WSL 连不上。
@@ -34,8 +34,11 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-T = HERE.parent.parent / "testset"
-OUT_JSON = T / "backbone_compare.json"
+sys.path.insert(0, str(HERE))
+import _paths  # noqa: E402
+
+T = _paths.DATA
+OUT_JSON = _paths.RESULTS / "backbone_compare.json"
 C_GRID = (0.003, 0.01, 0.03, 0.1, 0.3)
 
 # 名字: (Hugging Face 仓库, 采样率, 窗口秒数)
@@ -467,7 +470,7 @@ def cmd_speed(names, n_clips=5):
     paths = beatport_meta()["paths"][:n_clips]
     for n in names:
         if n == "effnet":
-            sys.path.insert(0, str(HERE.parent))
+            sys.path.insert(0, str(_paths.BACKEND))
             import analyze as A
             m = A._get_models()
             xs = [A._load(str(p), 16000) for p in paths]

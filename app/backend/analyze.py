@@ -29,7 +29,7 @@ MODELS = HERE / "models"
 EMBEDDING_PB = MODELS / "discogs-effnet-bs64-1.pb"
 HEAD_PB = MODELS / "genre_discogs400-discogs-effnet-1.pb"
 HEAD_JSON = MODELS / "genre_discogs400-discogs-effnet-1.json"
-HOUSE_HEAD = MODELS / "house_sub_head.npz"   # 自己训练的 House 子风格分类头（tests/train_house_head.py），没有这个文件就不出这一项
+HOUSE_HEAD = MODELS / "house_sub_head.npz"   # 自己训练的 House 子风格分类头（training/scripts/train_house_head.py），没有这个文件就不出这一项
 
 # analysis.json 的版本。分析逻辑改了就加一，服务会把旧缓存重新分析一遍。2：加了 House 子风格
 ANALYSIS_VERSION = 2
@@ -104,7 +104,7 @@ class _Models:
             graphFilename=str(HEAD_PB), input="serving_default_model_Placeholder",
             output="PartitionedCall:0")
         self.rhythm = es.RhythmExtractor2013(method="multifeature")
-        # 原来是 edma。换成 braw 后「主音对、大小调判反」明显变少（tests/key_profiles.py）：
+        # 原来是 edma。换成 braw 后「主音对、大小调判反」明显变少（training/scripts/key_profiles.py）：
         # GiantSteps+ 上 8.7% → 3.2%，Beatport EDM Key 上 24.7% → 13.5%；完全判对的比例基本持平或更高。
         # 想换回去把 braw 改成 edma 即可。
         self.key = es.KeyExtractor(profileType="braw")

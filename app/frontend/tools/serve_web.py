@@ -1,11 +1,13 @@
 """在本机预览打包好的网页版（dist/），效果和上线后一样。
 
-    python tools/serve_web.py               # 打开 http://localhost:8790
-    python tools/serve_web.py --songs ../songs   # 测试用：另外把一个歌曲文件夹挂在 /__songs/ 下
-    python tools/serve_web.py --songs ../songs --results 结果.json
+在项目根目录运行：
+
+    python app/frontend/tools/serve_web.py  # 打开 http://localhost:8790
+    python app/frontend/tools/serve_web.py --songs media/songs   # 测试用：另外把一个歌曲文件夹挂在 /__songs/ 下
+    python app/frontend/tools/serve_web.py --songs media/songs --results 结果.json
         # 然后浏览器打开 http://localhost:8790/__test ：把文件夹里的歌逐首在浏览器里分析，结果存到 结果.json，
-        # 再用 tests/web_compare.py 和本地版（tests/web_reference.py）的结果对比
-    python tools/serve_web.py --slow 2      # 模拟慢网速：大文件按每秒 2 MB 发，浏览器不缓存（看第一次加载的样子）
+        # 再用 app/backend/tests/web_compare.py 和本地版（app/backend/tests/web_reference.py）的结果对比
+    python app/frontend/tools/serve_web.py --slow 2   # 模拟慢网速：大文件按每秒 2 MB 发，浏览器不缓存（看第一次加载的样子）
 只监听本机。
 """
 from __future__ import annotations

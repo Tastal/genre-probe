@@ -1,10 +1,11 @@
 """把测试集每个片段的 Discogs-EffNet 特征和 400 个风格分数存下来，后面试分类头就不用再过一遍音频。
-在 WSL 里运行：~/.venvs/genre-probe/bin/python tests/embed_testset.py 测试集目录
+在 WSL 里运行：~/.venvs/genre-probe/bin/python training/scripts/embed_testset.py 测试集目录
 输出：测试集目录/embeddings.npz（files、emb = 每段特征的平均、emb_std、scores = 400 个风格分数的平均）。"""
 import csv, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _paths
+sys.path.insert(0, str(_paths.BACKEND))
 import numpy as np
 import analyze as A
 

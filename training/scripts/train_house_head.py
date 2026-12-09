@@ -1,18 +1,19 @@
 """训练“House 子风格”分类头（实验性）。在 WSL 里运行：
-   ~/.venvs/genre-probe/bin/python tests/train_house_head.py HouseX数据集目录
+   ~/.venvs/genre-probe/bin/python training/scripts/train_house_head.py training/data/housex
 数据集：Hugging Face 的 Gariscat/HouseX（8 类 House 子风格的 drop 片段，作者说明仅限非商用学术用途）。
 做法：每个片段过一遍 Discogs-EffNet 取特征平均，训练逻辑回归；用作者划好的验证集和 5 折交叉验证（同一艺人的歌只在同一折）两种方式打分；
-最后用全部数据训练，存成 models/house_sub_head.npz（analyze.py 用 numpy 直接算，不需要 scikit-learn）。
+最后用全部数据训练，存成 app/backend/models/house_sub_head.npz（analyze.py 用 numpy 直接算，不需要 scikit-learn）。
 特征会存到 数据集目录/embeddings.npz，再跑就不用重新过音频。"""
 import json, sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _paths
+sys.path.insert(0, str(_paths.BACKEND))
 import numpy as np
 
 root = Path(sys.argv[1])
-OUT = Path(__file__).resolve().parent.parent / "models" / "house_sub_head.npz"
+OUT = _paths.BACKEND / "models" / "house_sub_head.npz"
 cache = root / "embeddings.npz"
 
 if not cache.is_file():

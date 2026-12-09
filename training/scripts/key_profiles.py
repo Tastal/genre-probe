@@ -1,5 +1,5 @@
 """比较 Essentia KeyExtractor 的几种调性模板，看哪种在电音上最准。在 WSL 里运行：
-   ~/.venvs/genre-probe/bin/python tests/key_profiles.py "/mnt/d/Tag Music Player/testset/beatport"
+   ~/.venvs/genre-probe/bin/python training/scripts/key_profiles.py training/data/beatport
 前 129 首（各曲风均衡）用来挑模板，其余的用来验证，避免对着同一批歌挑出来又在同一批歌上报成绩。
 结果存到 key_profiles.json（跑过的不重跑）。"""
 import csv, json, re, sys, collections

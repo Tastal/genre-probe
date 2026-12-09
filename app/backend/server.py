@@ -28,7 +28,8 @@ from urllib.parse import unquote
 import analyze as A
 
 HERE = Path(__file__).resolve().parent
-INDEX = HERE / "static" / "index.html"
+STATIC = HERE.parent / "frontend" / "static"   # 页面和界面文件在 app/frontend/static
+INDEX = STATIC / "index.html"
 CACHE = Path.home() / ".cache" / "genre-probe" / "tracks"
 KEEP_TRACKS = 15
 MAX_BYTES = 300 * 1024 * 1024
@@ -123,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/static/"):
             name = self.path[len("/static/"):].split("?", 1)[0]
             ctype = STATIC_FILES.get(name)
-            f = HERE / "static" / name
+            f = STATIC / name
             if ctype and f.is_file():
                 self._send(200, f.read_bytes(), ctype)
             else:

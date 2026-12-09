@@ -1,17 +1,17 @@
 """给已经拆过轨的一首歌，从“其他”层里再分出一件乐器（默认萨克斯），做视频用，一次性跑。
 
 用的是 ZFTurbo 发布的 MVSep Mega 53 轨模型（BS-Roformer，Music-Source-Separation-Training v1.0.21），
-权重放在 models/stems/mega53/。这个模型要 16 GB 以上显存，所以没接进网站，只在这里手动跑。
+权重放在 app/backend/models/stems/mega53/。这个模型要 16 GB 以上显存，所以没接进网站，只在这里手动跑。
 
 做法：
 1. 用 53 轨模型对原曲跑一遍，只留下要用的几轨（萨克斯、合成器、键盘……）。
 2. 网站之前拆好的“其他”层不动，按“这个时刻、这个频率上萨克斯和其余乐器谁更响”把它分成两份：
    萨克斯 / 合成器及其他。两份加起来严格等于原来的“其他”，所以整首歌的各层加起来仍然等于原曲。
 3. 两份写回这首歌的缓存，当作“其他”层的细分层（网站里点“细分”就能单独听），
-   同时另存一份到 video-stems/ 方便用别的播放器听或拿去剪视频。
+   同时另存一份到 video/projects/ 方便用别的播放器听或拿去剪视频。
 
-用法（在 WSL 里，genre-probe 目录下）：
-    ~/.venvs/genre-probe/bin/python tools/extra_stems.py <track_id> [乐器名，默认 saxophone] [显示名，默认 萨克斯] [另存文件夹名]
+用法（在 WSL 里，项目根目录下）：
+    ~/.venvs/genre-probe/bin/python video/tools/extra_stems.py <track_id> [乐器名，默认 saxophone] [显示名，默认 萨克斯] [另存文件夹名]
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ import numpy as np
 import soundfile as sf
 import torch
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]      # 项目根目录
+sys.path.insert(0, str(ROOT / "app" / "backend"))
 
 import finestems as F  # noqa: E402
 import separate as S  # noqa: E402
@@ -42,7 +42,7 @@ MELODIC = ["saxophone", "synth", "keys", "piano", "digital-piano", "organ", "ele
 OVERLAPS_SAX = {"wind", "woodwind"}
 REPORT_ALSO = ["vocal", "drums", "bass"]
 CACHE = Path.home() / ".cache" / "genre-probe" / "tracks"
-OUT_ROOT = ROOT.parent / "video-stems"
+OUT_ROOT = ROOT / "video" / "projects"
 
 
 @torch.inference_mode()

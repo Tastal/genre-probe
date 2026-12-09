@@ -1,13 +1,14 @@
 """用测试集检验现在的识别结果。在 WSL 里运行：
-   ~/.venvs/genre-probe/bin/python tests/eval_testset.py "/mnt/d/Tag Music Player/testset/beatport"
-目录里要有 tracks.csv 和 audio/（由 testset/build_beatport.py 生成）。
+   ~/.venvs/genre-probe/bin/python training/scripts/eval_testset.py training/data/beatport
+目录里要有 tracks.csv 和 audio/（由 training/scripts/build_beatport.py 生成）。
 --limit=120 只用 tracks.csv 的前 120 行，--report-only 不重跑、只重新统计。
 每首歌的原始结果存到 results.json（已经跑过的不重跑），最后打印统计并写 report.csv。
 改了 analyze.py 之后要加 --fresh 全部重跑，否则读到的还是旧结果。"""
 import csv, json, re, sys, collections
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _paths
+sys.path.insert(0, str(_paths.BACKEND))
 
 # 厂牌标的曲风 → 我们的大类里哪些算对。None = 现在的大类里没有对应的位置
 EXPECT = {

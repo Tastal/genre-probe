@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 用 songs 目录里的歌跑命令行拆轨，只打印每首歌分出了哪些层。用法（在 genre-probe 目录）：
+# 用 media/songs 目录里的歌跑命令行拆轨，只打印每首歌分出了哪些层。用法（在 app/backend 目录）：
 #   bash tests/split_songs.sh 关键字1 关键字2 ...     关键字是文件名开头的几个字母
-S="/mnt/d/Tag Music Player/songs"
+S="$(cd "$(dirname "$0")/../../.." && pwd)/media/songs"
 for k in "$@"; do
   for f in "$S"/"$k"*; do
     [ -f "$f" ] || continue

@@ -27,7 +27,7 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 HERE = Path(__file__).resolve().parent.parent
-MODELS = HERE / "models"
+MODELS = HERE.parent / "backend" / "models"
 OUT = HERE / "web" / "models"
 SRC_ONNX = MODELS / "discogs-effnet-bsdynamic-1.onnx"
 LABELS_JSON = MODELS / "genre_discogs400-discogs-effnet-1.json"
