@@ -8,7 +8,7 @@
     favicon.svg           浏览器标签上的小图标（矢量，深色圆角底）
     favicon.ico           同上的 16/32/48 像素位图版，给不认 SVG 图标的浏览器
     apple-touch-icon.png  iPhone 添加到主屏幕时的图标（180×180，裁原图）
-    title.webp            网页左上角的标题（横排：棱镜 + 夜棱镜，透明底）
+    wordmark.webp         网页左上角标题里的“夜棱镜”字样（棱镜图形用 mark.svg）
     og-image.jpg          分享链接时的预览图（1200×630，竖排中英文标志）
 
 用法（Windows 的 Python，需要 Pillow）：
@@ -104,11 +104,24 @@ def main() -> None:
     logo = Image.open(SRC).convert("RGB")
     logo.crop((290, 253, 990, 953)).resize((180, 180), Image.LANCZOS).save(OUT / "apple-touch-icon.png", optimize=True)
 
-    # 网页标题：横排的“棱镜 + 夜棱镜”，裁掉四周的透明边。手机上显示 72 像素高，存 3 倍（216）才清楚；
-    # 改了高度要同步改 static/index.html 里 title.webp 的 width、height
+    # 网页标题（方案 C）：棱镜用 mark.svg，名字用这张“夜棱镜”字样图，两者在页面上一样高。
+    # 字样从横排标志（棱镜 + 夜棱镜）里切出来：按透明的空隙切掉棱镜；字在大屏上最高约 40 像素，存 160 高，视网膜屏也清楚。
+    # 改了高度要同步改 static/index.html 里 wordmark.webp 的 width、height
     title = Image.open(LOCKUPS / "noxprism-horizontal-zh.png").convert("RGBA")
     title = title.crop(title.getchannel("A").getbbox())
-    title.resize((round(title.width * 216 / title.height), 216), Image.LANCZOS).save(OUT / "title.webp", quality=88, method=6)
+    alpha = title.getchannel("A").point(lambda v: 255 if v > 40 else 0)
+    cols = [alpha.crop((x, 0, x + 1, title.height)).getbbox() is not None for x in range(title.width)]
+    gaps, start = [], None
+    for x, on in enumerate(cols):
+        if not on and start is None:
+            start = x
+        if on and start is not None:
+            gaps.append((x - start, start, x))
+            start = None
+    _, _, split = max(gaps)  # 棱镜光束尖端和“夜”字之间是最宽的一段空隙
+    word = title.crop((split, 0, title.width, title.height))
+    word = word.crop(word.getchannel("A").getbbox())
+    word.resize((round(word.width * 160 / word.height), 160), Image.LANCZOS).save(OUT / "wordmark.webp", quality=90, method=6)
 
     # 分享预览图：竖排的中英文标志，放在深色底的正中
     og = Image.new("RGBA", (1200, 630), BG)
@@ -117,7 +130,7 @@ def main() -> None:
     lock = lock.resize((round(lock.width * 470 / lock.height), 470), Image.LANCZOS)
     og.alpha_composite(lock, ((1200 - lock.width) // 2, (630 - lock.height) // 2))
     og.convert("RGB").save(OUT / "og-image.jpg", quality=85, optimize=True)
-    for f in ("mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "title.webp", "og-image.jpg"):
+    for f in ("mark.svg", "favicon.svg", "favicon.ico", "apple-touch-icon.png", "wordmark.webp", "og-image.jpg"):
         print(f"static/{f}  {(OUT / f).stat().st_size / 1024:.1f} KB")
 
 
